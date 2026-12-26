@@ -25,7 +25,10 @@ class global_symbol_table_methods {
     std::optional<SourceLocation> get_location(
     gst::ObjectID id
     ) const;
-    void add_object(object obj);
+    gst::ObjectID add_object(object obj);
     bool find_object(gst::ObjectID id); // If return true, object has in objects
     const std::optional<object> get_object(gst::ObjectID id);
 };
+
+using gstMake = global_symbol_table_methods;
+gstMake global_symbol_table;

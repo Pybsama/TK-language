@@ -12,9 +12,17 @@ uint64_t generate_id()
     return gen();
 }
 
-void global_symbol_table_methods::add_object(object obj) {
-auto [it, inserted] =
-     objects.insert({generate_id(), obj});
+gst::ObjectID global_symbol_table_methods::add_object(object obj) {
+    uint64_t id = generate_id();
+    auto find = objects.find(id);
+    
+    while(find != objects.end()) {
+        id = generate_id();
+    }
+
+    auto it = objects.emplace(id, obj);
+
+return id;
 }
 
 
