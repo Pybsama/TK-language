@@ -49,6 +49,7 @@ stmtptr parser::heapAllocationDeclaration()
 
     auto declaration = std::make_unique<varDeclStmt>();
 
+    declaration->id = global_symbol_table.add_object({types::Variable, name.location});
     declaration->type = allocatedType;
     declaration->name = name;
     declaration->initializer = std::move(initializer);

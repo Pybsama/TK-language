@@ -29,6 +29,7 @@ parser/src/parser.cxx
 
 target_include_directories(tkc_frontend PUBLIC
 ${CMAKE_CURRENT_SOURCE_DIR}/
+${CMAKE_CURRENT_SOURCE_DIR}/../../include
 )
 
 if(BUILD_TESTING)

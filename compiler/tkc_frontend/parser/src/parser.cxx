@@ -1,4 +1,5 @@
 #include "parser.hxx"
+#include "gst.hxx"
 #include "stdexcept"
 #include <utility>
 
@@ -661,6 +662,7 @@ stmtptr parser::functionDeclaration() {
             token paramName = consume(tokenType::IDENTIFIER);
 
             Parameters.push_back({
+                global_symbol_table.add_object({types::Parameter, paramName.location}),
                 paramType,
                 paramName
             });
@@ -685,6 +687,7 @@ stmtptr parser::functionDeclaration() {
     function->returnType = returnType;
     function->parameters = std::move(Parameters);
     function->body = std::move(body);
+    function->id = global_symbol_table.add_object({types::Function, name.location});
 
     return function;
 }
@@ -709,6 +712,7 @@ stmtptr parser::variableDeclaration() {
     varDecl->name = name;
     varDecl->initializer = std::move(initializer);
     varDecl->isconst = isconstant;
+    varDecl->id = global_symbol_table.add_object({types::Variable, name.location});
 
     return varDecl;
 }

@@ -1,6 +1,8 @@
 #pragma once
 #include "exprs.hxx"
 #include "lexer/lexer.hxx"
+#include "gst.hxx"
+
 
 struct stmt {
     virtual ~stmt() = default;
@@ -19,6 +21,8 @@ struct Ifstmt : stmt {
 };
 
 struct varDeclStmt /*приклад: int x = 5;*/ : stmt {
+    gst::ObjectID id;
+
     token name;
     typeinfo type;
     ExprPtr initializer;
@@ -49,11 +53,15 @@ struct returnstmt : stmt/*return ....;*/ {
 };
 
 struct parameters {
+    gst::ObjectID id;
+
     typeinfo type;
     token name;
 };
 
 struct fnstmt : stmt {
+    gst::ObjectID id;
+
     token name;
     typeinfo returnType;
     
@@ -62,6 +70,5 @@ struct fnstmt : stmt {
 };
 
 
-struct program {
-    std::vector<stmtptr> statements;
-};
+
+
