@@ -1,7 +1,7 @@
 #pragma once
 #include "compiler/tkc_diagnostics/diagnostic_types.hxx"
 #include "compiler/tkc_frontend/common/sourcepos.hxx"
-#include "gst.hxx"
+#include "gor.hxx"
 #include <string>
 #include <vector>
 

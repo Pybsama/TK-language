@@ -1,7 +1,7 @@
 #pragma once
 #include "exprs.hxx"
 #include "lexer/lexer.hxx"
-#include "gst.hxx"
+#include "gor.hxx"
 
 
 struct stmt {
@@ -21,7 +21,7 @@ struct Ifstmt : stmt {
 };
 
 struct varDeclStmt /*приклад: int x = 5;*/ : stmt {
-    gst::ObjectID id;
+    gor::ObjectID id;
 
     token name;
     typeinfo type;
@@ -53,14 +53,14 @@ struct returnstmt : stmt/*return ....;*/ {
 };
 
 struct parameters {
-    gst::ObjectID id;
+    gor::ObjectID id;
 
     typeinfo type;
     token name;
 };
 
 struct fnstmt : stmt {
-    gst::ObjectID id;
+    gor::ObjectID id;
 
     token name;
     typeinfo returnType;

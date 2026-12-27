@@ -1,5 +1,5 @@
-#include "tkc_global_symbol_table/global_symbol_table.hxx"
-#include "tkc_global_symbol_table/types.hxx"
+#include "tkc_global_object_register/types.hxx"
+#include "tkc_global_object_register/global_object_register.hxx"
 
 #include <algorithm>
 #include <random>

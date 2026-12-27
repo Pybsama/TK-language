@@ -20,7 +20,10 @@ lexer/src/read_operators.cxx
 
 # parser
 parser/src/memory.cxx
-parser/src/parser.cxx
+parser/src/expressions.cxx
+parser/src/statements.cxx
+
+
 
 )
 
