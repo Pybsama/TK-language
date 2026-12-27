@@ -12,7 +12,7 @@ function(set_compiler_options tkc)
 
     endif()
 
-    target_compile_options(${TARGET_NAME} PRIVATE
+    target_compile_options(tkc PRIVATE
         $<$<CONFIG:Debug>:-O0>
         $<$<CONFIG:Release>:-O3>
     )
