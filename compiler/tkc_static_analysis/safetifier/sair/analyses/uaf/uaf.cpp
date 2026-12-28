@@ -424,20 +424,24 @@ switch(pointerState) {
 
     case PointerState::NULLPTR: {
         results.push_back(UAFResult::SAFE);
+        continue;
     }
 
     case PointerState::VALID: {
         results.push_back(UAFResult::SAFE);
+        continue;
     }
 
     default: {
         results.push_back(UAFResult::UNKNOWN);
+        continue;
     }
 
 }
 
 }
 auto unknowns = std::count(results.begin(), results.end(), UAFResult::UNKNOWN);
+auto uafs = std::count(results.begin(), results.end(), UAFResult::USE_AFTER_FREE);
 
 
 return results;

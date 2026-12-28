@@ -74,6 +74,11 @@ case subsystem::source_loader: {
     break;
 }
 
+default: {
+    Subsystem = "None";
+    break;
+}
+
 }
 
 std::string error_code = diagcode.generate_code();

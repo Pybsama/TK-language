@@ -6,9 +6,10 @@ enum class subsystem {
     parser,
     semantic,
     safetifier,
-    limits, //limits a planned feature for TK-language
+    limits, // limits a planned feature for TK-language
     source_loader,
-    linker
+    linker,
+    none // for internal errors
 };
 
 enum class level {
