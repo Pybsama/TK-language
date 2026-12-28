@@ -36,7 +36,7 @@ class analyzeUAF {
         const MemoryState& state
     ) const;
 
-    std::vector<UAFResult> analyzeCall(
+    uaf_results analyzeCall(
     const IRInstruction& instruction,
     const MemoryState& state
     ) const;

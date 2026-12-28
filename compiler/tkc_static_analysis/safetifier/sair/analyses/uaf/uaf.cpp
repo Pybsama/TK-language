@@ -391,7 +391,7 @@ UAFResult analyzeUAF::analyzeFree(
 
 
 
-std::vector<UAFResult> analyzeUAF::analyzeCall(
+uaf_results analyzeUAF::analyzeCall(
     const IRInstruction& instruction,
     const MemoryState& state
 ) const 
@@ -400,13 +400,11 @@ const auto opcode = instruction.opcode;
 std::vector<UAFResult> results;
 
 if(opcode != IRcode::CALL) {
-    results.push_back(UAFResult::UNKNOWN);
-    return results;
+    return uaf_results::HAVE_UNKOWNS;
 }
 
 if(instruction.operands.size() == 0) {
-    results.push_back(UAFResult::UNKNOWN);
-    return results;
+    return uaf_results::HAVE_UNKOWNS;
 }
 
 for(const auto& operand : instruction.operands) {
@@ -443,8 +441,23 @@ switch(pointerState) {
 auto unknowns = std::count(results.begin(), results.end(), UAFResult::UNKNOWN);
 auto uafs = std::count(results.begin(), results.end(), UAFResult::USE_AFTER_FREE);
 
+if(uafs >= 1 && unknowns >= 1) {
+    return uaf_results::HAVE_UAFS_AND_UNKOWNS;
+}
 
-return results;
+if(unknowns == 0 && uafs == 0) {
+    return uaf_results::ALL_SAFES;
+}
+
+if(unknowns >= 1 && uafs == 0) {
+    return uaf_results::HAVE_UNKOWNS;
+}
+
+if(unknowns >= 0 && uafs >= 1) {
+    return uaf_results::HAVE_UAFS;
+}
+
+return uaf_results::ALL_SAFES;
 }
 
 

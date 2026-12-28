@@ -24,4 +24,10 @@ struct UAFDiagnostic {
     cfg::blockId block;
 };
 
+enum class uaf_results {
+    HAVE_UAFS,
+    HAVE_UNKOWNS,
+    HAVE_UAFS_AND_UNKOWNS,
+    ALL_SAFES
+};
 
