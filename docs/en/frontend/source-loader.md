@@ -7,7 +7,8 @@
 ## 1. Introduction
 
 **Location:** `compiler/tkc_frontend/common/source/source_loader.{hxx,cxx}`  
-**CMake target:** `tkc_include_sourcre_get` *(note spelling)*
+**CMake target:** `tkc_frontend` (`compiler/tkc_frontend/CMakeLists.txt`)  
+**Umbrella header:** `include/source.hxx`
 
 `SourceLoader` reads an entry TK source file, tokenizes it with `lexer`, recursively expands `inc` and `use` directives into a single flat token stream, detects circular dependencies, enforces a maximum include depth of `256`, and deduplicates standard-library `use` imports.
 
@@ -59,11 +60,7 @@ Using `weakly_canonical` ensures symlinks and `..` segments are normalized for c
 
 ### 4.3 Standard-Library Root (`standardLibraryRoot`)
 
-- **Windows (`#ifdef _WIN32`):**
-  ```cpp
-  return Path("C:\TKlang\tklib\stdlib");
-  ```
-  **Verified defect:** The backslashes are **not escaped** in the string literal (`\T`, `\t`, `\s`). `\t` becomes a tab character, while `\T` and `\s` are invalid/non-standard escape sequences.
+- **Windows (`#ifdef _WIN32`):** returns `Path(R"(C:\.TKlang\tklib\stdlib)")` (raw string literal).
 - **Non-Windows (`#else`):** reads `std::getenv("HOME")`. If null or empty, throws `std::runtime_error("Cannot resolve HOME environment variable")`. Otherwise returns `Path(home) / ".TKlang" / "tklib" / "stdlib"`.
 
 ### 4.4 `use` Resolution Algorithm (`resolveStandardLibrary`)
@@ -77,32 +74,14 @@ Using `weakly_canonical` ensures symlinks and `..` segments are normalized for c
 
 ### 4.5 Cycle Detection, Depth Limit, and Exception Safety
 
-```text
-function expandFile(path, includeStack, importedModules, output):
-    if |includeStack| >= 256: throw Maximum include depth exceeded
-    abs = normalizePath(path)
-    if abs in includeStack: throw Circular dependency detected
-    includeStack.push_back(abs)
-    try:
-        tokens = lexer().mainlexer(file().readFile(abs))
-        iterate tokens until eof:
-            INC:  parse STRING_LITERAL ';', expand target (no dedup)
-            USE:  parse tklib::name ';', normalize target,
-                  if target not in importedModules:
-                      expandFile(target, ...)
-                      importedModules.insert(target)   // only after success
-            else: output.push_back(token)
-    catch (...):
-        includeStack.pop_back()
-        rethrow
-    includeStack.pop_back()
-```
-
-**Important invariants:**
-- `inc` directives are **never** deduplicated: including the same leaf file twice expands its tokens twice (as intended by `tests/test_source_loader.cxx`).
+- `inc` directives are **never** deduplicated: including the same leaf file twice expands its tokens twice (verified by `common/tests/test_source_loader.cxx`).
 - `use` directives are inserted into `importedModules` **only after** `expandFile` succeeds, preventing a failed import from poisoning state if caught later.
 - Inner `eof` tokens are stripped; `load()` appends exactly one `{tokenType::eof, ""}` at the end.
 - **Complexity:** For include depth $d$ and expanded token count $T$, cycle checking via `std::find` on `includeStack` costs $O(d)$ per include (capped at $d \le 256$), and `importedModules` lookup is $O(1)$ average via `std::unordered_set<Path>`.
+
+### 4.6 Verified Compile Mismatch
+
+`expandFile()` calls `tokenizer.mainlexer(source)` with **one argument**, whereas `lexer::mainlexer` in `lexer.hxx` now requires **two arguments**: `(const std::string& source, std::string source_name)`.
 
 ## 5. Public API and Interfaces
 
@@ -115,7 +94,7 @@ function expandFile(path, includeStack, importedModules, output):
 
 ```cpp
 SourceLoader loader;
-std::vector<token> stream = loader.load("tests/fixtures/source_loader/main.tk");
+std::vector<token> stream = loader.load("compiler/tkc_frontend/common/tests/fixtures/source_loader/main.tk");
 ```
 
 Supported directive syntax:
@@ -125,13 +104,11 @@ Supported directive syntax:
 
 ## 7. Limitations
 
-- **Unescaped Windows path literal:** `Path("C:\TKlang\tklib\stdlib")` in `standardLibraryRoot()` contains unescaped backslashes (`\t` becomes a tab character).
+- **Out-of-sync `mainlexer` call:** Calls `tokenizer.mainlexer(source)` instead of passing `absolutePath.string()` as the second argument.
 - **Fixed two-component `use` path:** Only `tklib::<name>` resolving to `<root>/<name>.tk` is accepted; `.tkl` stdlib files and deeper namespaces fail.
 - **Commented note mismatch:** The code comment says `binaries/ios.tk`, while implementation appends `<name>.tk` directly under `stdlib`.
-- **Missing `#include <functional>` / `std::hash<std::filesystem::path>`:** On older standard library implementations, `std::unordered_set<std::filesystem::path>` may require care, though C++20 libstdc++/libc++ generally provides `std::hash<std::filesystem::path>`.
 - **No `inc` deduplication or include-guard mechanism.**
-- **No source-location preservation** across included files.
-- **CMake target spelling:** Built as `tkc_include_sourcre_get` (typo in `common/CMakeLists.txt`).
+- **CMake source-path bug:** `compiler/tkc_frontend/CMakeLists.txt` lists `source/source_loader.cxx` instead of `common/source/source_loader.cxx`.
 
 ---
 

@@ -6,20 +6,22 @@
 
 ## 1. Introduction
 
-**Location:** `compiler/tkc_diagnostics/{diagnostic_types.hxx, diagnostics_definitions.hxx, src/diagnostic_code_generator.cxx}`  
-**CMake target:** `tkc_diagnostic`
+**Location:** `compiler/tkc_diagnostics/{diagnostic_types.hxx, diagnostics_definitions.hxx, src/diagnostic_code_generator.cxx, src/throw_diagnostic.cxx}`  
+**CMake target:** `tkc_diagnostic`  
+**Umbrella header:** `include/diagnostic.hxx`
 
-This component defines compiler diagnostic metadata types and generates random 6-character alphanumeric diagnostic identifiers.
+This component defines compiler diagnostic metadata types, generates random 6-character alphanumeric diagnostic codes, and provides basic console formatting via `diagnostics::throw_diagnostic`.
 
 ## 2. Purpose and Responsibilities
 
 - Enumerate compiler subsystems and severity levels.
-- Bundle `(subsystem, level, SourceLocation)` into `diagnostic_info`.
+- Bundle `(subsystem, level, object)` into `diagnostic_info` (referencing `gor::object` from `gor.hxx`).
 - Generate unique-attempt diagnostic codes from `[0-9A-Z]`.
+- Format and print diagnostic messages to `std::cout`.
 
 ## 3. Architecture
 
-`tkc_diagnostics` depends on `compiler/tkc_frontend/common/sourcepos.hxx` (`SourceLocation`). No other subsystem includes `tkc_diagnostics`.
+`tkc_diagnostics` depends on `compiler/tkc_frontend/common/sourcepos.hxx` (`SourceLocation`) and `include/gor.hxx` (`object`). No other compiler subsystem currently calls `tkc_diagnostics`.
 
 ## 4. Internal Implementation
 
@@ -33,7 +35,8 @@ enum class subsystem {
     safetifier,
     limits, // planned feature
     source_loader,
-    linker
+    linker,
+    none // for internal errors
 };
 
 enum class level {
@@ -52,7 +55,7 @@ enum class level {
 ```cpp
 class diagnostic_code_gen {
 public:
-    std::string generate_code();
+    static std::string generate_code();
 };
 
 static std::vector<std::string> diagnostic_codes;
@@ -60,52 +63,80 @@ static std::vector<std::string> diagnostic_codes;
 struct diagnostic_info {
     subsystem subsystem;
     level level;
-    SourceLocation location;
+    object object;
 };
+
 using diagnostic = diagnostic_info;
+static diagnostic_code_gen diagcode;
 
 struct diagnostics {
-    diagnostic throw_diagnostic(diagnostic diagnostic);
+    void throw_diagnostic(diagnostic diagnostic, std::string mess);
 };
 ```
 
-**Verified compile and design defects:**
-1. **`SourceLocation` is non-copyable and has a private default constructor:** Embedding `SourceLocation location;` by value inside `diagnostic_info` prevents default-constructing or copying `diagnostic_info` and breaks passing `diagnostic` by value in `throw_diagnostic(diagnostic)`.
-2. **Header-scope `static std::vector<std::string> diagnostic_codes;`:** Creates a separate copy of the vector in **every** translation unit that includes `diagnostics_definitions.hxx`, breaking cross-TU uniqueness.
-3. **`diagnostics::throw_diagnostic` is declared but never defined.**
-4. **Missing `return` on collision in `diagnostic_code_gen::generate_code()`:**
+### 4.3 Code Generator (`src/diagnostic_code_generator.cxx`)
+
+Generates a 6-character string from `0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ` using static `std::random_device` and `std::mt19937`, checking uniqueness against `diagnostic_codes`.
+
+### 4.4 Output Formatter (`src/throw_diagnostic.cxx`)
+
+Converts `Diagnostic.level` and `Diagnostic.subsystem` to readable strings, generates an `error_code` via `diagcode.generate_code()`, and prints:
+
+```cpp
+std::cout << '[' << Subsystem << ']: '
+          << Level << ": " << mess << '\n';
+
+if (Level != "Internal") {
+    std::cout << "Line: " << Diagnostic.object.location.getLine() << '\n';
+    std::cout << "Column: " << Diagnostic.object.location.getColumn() << '\n';
+    std::cout << "Error code: " << error_code << '\n';
+}
+```
+
+### 4.5 Verified Defects
+
+1. **Multi-character literal bug in `src/throw_diagnostic.cxx`:** `': '` is a multi-character `int` literal rather than the string literal `": "`, so `std::cout` prints an integer value instead of `: `.
+2. **Missing `return` on collision in `diagnostic_code_gen::generate_code()`:**
    ```cpp
    if (find == diagnostic_codes.end()) {
        diagnostic_codes.push_back(code);
    } else {
        diagnostic_code_gen::generate_code(); // return value discarded!
    }
-   return code; // returns the COLLIDING code instead!
+   return code; // returns the colliding code instead!
    ```
-5. **Minor note:** `code.reserve(12)` reserves 12 bytes even though only 6 characters are generated, and `chars.size() - 1` produces a `-Wconversion` narrowing warning from `size_t` to `int` under `-Wconversion`.
-6. **Non-deterministic random codes:** Uses `std::random_device` + `std::mt19937`, so generated codes cannot be matched across runs or documented as stable error IDs (like `E0001`).
+3. **Header-scope `static` variables:** `static std::vector<std::string> diagnostic_codes;` and `static diagnostic_code_gen diagcode;` create separate per-TU copies in every translation unit that includes `diagnostics_definitions.hxx`, breaking cross-TU code uniqueness.
+4. **Non-deterministic random codes:** Generated via `std::random_device` / `std::mt19937`, so codes cannot be matched across runs or documented as stable error IDs (e.g., `E0001`).
+5. **Minor note:** `code.reserve(12)` reserves 12 bytes even though only 6 characters are generated, and `chars.size() - 1` triggers a `-Wconversion` narrowing warning.
 
 ## 5. Public API and Interfaces
 
 - `enum class subsystem`
 - `enum class level`
-- `class diagnostic_code_gen` (`std::string generate_code()`)
+- `class diagnostic_code_gen` (`static std::string generate_code()`)
 - `struct diagnostic_info` / `using diagnostic = diagnostic_info;`
-- `struct diagnostics` (`diagnostic throw_diagnostic(diagnostic)` — **undefined**)
+- `struct diagnostics` (`void throw_diagnostic(diagnostic diagnostic, std::string mess)`)
 
 ## 6. Examples and Usage Scenarios
 
-Because `SourceLocation` is non-copyable and `spos` is uninitialized, `diagnostic_info` and `throw_diagnostic` cannot currently be instantiated or called. Only `diagnostic_code_gen::generate_code()` has an implementation body.
+```cpp
+diagnostics diag;
+diag.throw_diagnostic(
+    {subsystem::parser, level::error, {types::Variable, loc}},
+    "Unexpected token"
+);
+```
+
+*(Note: output formatting currently prints an integer for `': '` instead of `": "`.)*
 
 ## 7. Limitations
 
-- **Cannot instantiate/pass `diagnostic_info`** due to non-copyable `SourceLocation` member by value.
+- **Multi-character literal bug** (`': '`) in `throw_diagnostic.cxx`.
 - **Collision bug** in `diagnostic_code_gen::generate_code()`.
 - **Per-TU `static` vector** in header instead of a single shared store.
-- **Missing implementation** of `diagnostics::throw_diagnostic`.
-- **No message text, fix-it hint, span, or formatting logic.**
-- **Zero integration** with frontend, semantic, IR, or SAIR.
+- **No `stderr` output, source snippets, fix-it hints, or exit-code integration.**
+- **Zero integration** with frontend, semantic, IR, or Safetifier.
 
 ---
 
-**Related:** [Diagnostics Index](index.md) · [Common and Source Location](../frontend/common-and-source-location.md) · [Verified Issues](../development/verified-issues.md)
+**Related:** [Diagnostics Index](index.md) · [Global Object Register](../global-object-register/index.md) · [Common and Source Location](../frontend/common-and-source-location.md) · [Verified Issues](../development/verified-issues.md)

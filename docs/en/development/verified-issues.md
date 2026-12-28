@@ -12,34 +12,38 @@ This catalog consolidates **every defect verified by direct source inspection** 
 
 | ID | Location | Issue |
 |---|---|---|
-| B-01 | `CMakeLists.txt` | Lists `compiler/tkc_frontend/common/getSource` instead of `common/source`; omits repository root for `include/*.hxx` |
-| B-02 | `safetifier/CMakeLists.txt` & `safetifier/sair/CMakeLists.txt` | Duplicate CMake target name `tkc_sftr_sair` |
-| B-03 | `safetifier/sair/CMakeLists.txt` | Stale source paths (`analysis/...` instead of `cfg/analysis/...`) and missing `add_subdirectory(analyses)` |
-| B-04 | `sair/cfg/analysis/cfg.cpp`, `dataflow.cxx`, `dataflowstate.cxx`, `transferFunctions.cxx`, `solver.cxx` | Stale `#include "safetifier/cfg/analysis/..."` instead of `"safetifier/sair/cfg/analysis/..."` |
-| B-05 | `compiler/tkc_frontend/common/sourcepos.hxx` | `inline SourceLocation& spos;` has no initializer; `SourceLocation()` constructor is private |
-| B-06 | `compiler/tkc_frontend/parser/parser.hxx` & `src/parser.cxx` | `parser::isHeapAllocationDeclaration() const` is declared and called but never defined |
-| B-07 | `safetifier/sair/cfg/engine/cfg.hxx` | Duplicate identical `inline` definitions of `cfg::worklist::push` and `cfg::worklist::empty` |
-| B-08 | `compiler/tkc_diagnostics/diagnostics_definitions.hxx` | `diagnostic_info` embeds non-copyable/private-ctor `SourceLocation` by value; `diagnostics::throw_diagnostic` undefined |
-| B-09 | `semantic/symbol/symbol.hxx`, `semantic/analyzer/analyzer.hxx`, `tests/test_source_loader.cxx` | Case-sensitive include mismatches (`../Type/type.hxx`, `Type/type.hxx`, `Source/source_loader.hxx`) |
-| B-10 | `sair/cfg/engine/cfg.hxx`, `cfg.cpp`, `uaf_methods.h` | Missing explicit standard headers (`<vector>`, `<limits>`) |
+| B-01 | `CMakeLists.txt` | Calls `add_subdirectory(compiler/tkc_frontend)` twice; calls `target_include_directories(tkc INTERFACE ...)` without defining `tkc` |
+| B-02 | `tkc_ir_middleend`, `semantic`, `safetifier/state` `CMakeLists.txt` | Still link removed target `tkc_includes` |
+| B-03 | `compiler/tkc_frontend/CMakeLists.txt` | Stale source paths (`source/source_loader.cxx`, `file/file.cxx`), stale test paths (`common/source/tests/...`, `tests/fixtures/...`), and `parser_test` links deleted `tkc_parser` |
+| B-04 | `cmake/compiler_options.cmake` | Parameter is `tkc`, body uses undefined `${TARGET_NAME}` and hardcodes `tkc`; function is never called |
+| B-05 | `compiler/tkc_frontend/lexer/lexer.hxx` | Duplicate member declaration `std::string src;` inside `class lexer` |
+| B-06 | `source_loader.cxx`, `lexer/tests/test_lexer.cxx` | Call `lexer::mainlexer(source)` with 1 argument; header requires `(const std::string&, std::string)` |
+| B-07 | `tkc_global_object_register/src/global_symbol_table.cxx` | Uses old names `gst::ObjectID` and `global_symbol_table_methods::` instead of `gor::ObjectID` and `GOR::` |
+| B-08 | `tkc_global_object_register/global_object_register.hxx` | Non-`inline` global definition `gor_make global_object_register;` causes ODR multiple-definition errors |
+| B-09 | `safetifier/cfg/engine/cfg.hxx` | Duplicate identical `inline` definitions of `cfg::worklist::push` and `cfg::worklist::empty` |
+| B-10 | `include/sair.hxx`, `include/ms.hxx`, `include/parser.hxx`, `include/source.hxx` | `sair.hxx` uses stale `safetifier/sair/cfg/...`; `ms.hxx` includes `memory_state_merging.h` twice and omits `memory_state.h`; `parser.hxx` and `source.hxx` omit `compiler/` prefix |
+| B-11 | `semantic/symbol/symbol.hxx`, `semantic/analyzer/analyzer.hxx` | Case-sensitive include mismatches (`../Type/type.hxx`, `Type/type.hxx`) |
+| B-12 | `safetifier/cfg/engine/cfg.hxx`, `cfg.cxx`, `uaf_methods.h` | Missing explicit standard headers (`<vector>`, `<limits>`) |
 
 ## 3. Logic and Correctness Defects
 
 | ID | Location | Issue |
 |---|---|---|
-| L-01 | `common/source/source_loader.cxx` | `standardLibraryRoot()` on Windows uses unescaped backslashes: `Path("C:\TKlang\tklib\stdlib")` |
-| L-02 | `diagnostics/src/diagnostic_code_generator.cxx` | On code collision, calls `generate_code()` recursively without returning its value; header-scope `static std::vector` creates per-TU copies |
-| L-03 | `semantic/analyzer/variables.cxx` | Reference lifetime check (`targetLifetime > symbols.currentScopeDepth()`) is placed inside `if (!isLValue(*variable.initializer))` |
-| L-04 | `semantic/analyzer/expressions.cxx` | `newExpr` rejects `ptr void` (missing `!allocatedType.isPtr`); non-ref `callExpr` argument check fails to unwrap `argumentType.valueType()` |
-| L-05 | `semantic/analyzer/statements.cxx` | `returnstmt` checks `currentReturnType.kind == typekind::VOID` instead of `isVoid(currentReturnType)`, rejecting values returned from `ptr void` functions; `int&` return rejects global non-ref `int` |
-| L-06 | `semantic/type/type.cxx` | `tktype::isCompatible(INVALID, INVALID)` returns `true` |
-| L-07 | `ir/ir.cxx` | `verifyBlock()` has no `case IRcode::ALLOC:` or `case IRcode::FREE:`, rejecting every block with heap ops; `verifyFunction()` nests `ALLOC`/`FREE` switch inside `if (instruction.opcode == IRcode::RET)` (dead code) |
-| L-08 | `safetifier/state/src/pointer.cpp` | `getPointerState()` switch omits `case AllocationState::UNKNOWN:` (so `{LIVE, UNKNOWN}` returns `VALID`); `DANGLING` check runs before `mayBeNull` |
-| L-09 | `safetifier/state/src/memory_state_merging.cpp` | `mergeAllocation(UNKNOWN, LIVE)` yields `MAYBE_FREED`; `mergeAllocation(nullopt, nullopt)` leaves `id` uninitialized; one-sided keys preserved verbatim; branch `ALLOC` IDs can collide |
-| L-10 | `safetifier/sair/cfg/analysis/dataflow/solver/solver.cxx` | `oldOut` defaults to `MemoryState{}`, skipping `setExitState` on empty output blocks; `ALLOC` inside loops increments `nextAllocationId` monotonically, risking non-termination |
-| L-11 | `safetifier/sair/analyses/uaf/uaf.cpp` | `analyzeInstruction` `STORE` has misplaced `{` making valid `STORE` UB; `CALL` has misplaced `{` always returning `SAFE`; `analyzeCall` switch lacks `break`/`continue` in `NULLPTR`/`VALID` cases |
-| L-12 | `safetifier/sair/analyses/uaf/uaf_methods.h` & `uaf.cpp` | `getAllocationState(AllocationId id)` actually treats its parameter as a `VariableId` pointer lookup |
-| L-13 | `tests/fixtures/source_loader/main.tk` | `//start;`, `//middle;`, `//end;` are commented out, contradicting `tests/test_source_loader.cxx` |
+| L-01 | `compiler/tkc_frontend/lexer/src/lexer.cxx` | Reversed assignment `source_name = filename;`; `tokenLocation = currentLocation();` captured only once before loop; `line`/`column`/`previous_was_CR` not reset in `mainlexer()` |
+| L-02 | `compiler/tkc_frontend/common/sourcepos.hxx` | `line` and `column` lack default member initializers |
+| L-03 | `tkc_global_object_register/src/global_symbol_table.cxx` | Infinite loop on ID collision: `while (find != objects.end()) { id = generate_id(); }` never updates `find` |
+| L-04 | `tkc_diagnostics/src/throw_diagnostic.cxx` | Multi-character literal `': '` prints an integer instead of `": "` |
+| L-05 | `tkc_diagnostics/src/diagnostic_code_generator.cxx` | On code collision, calls `generate_code()` recursively without returning its value; header-scope `static std::vector` creates per-TU copies |
+| L-06 | `semantic/analyzer/variables.cxx` | Reference lifetime check (`targetLifetime > symbols.currentScopeDepth()`) is placed inside `if (!isLValue(*variable.initializer))` |
+| L-07 | `semantic/analyzer/expressions.cxx` | `newExpr` rejects `ptr void` (missing `!allocatedType.isPtr`); non-ref `callExpr` argument check fails to unwrap `argumentType.valueType()` |
+| L-08 | `semantic/analyzer/statements.cxx` | `returnstmt` checks `currentReturnType.kind == typekind::VOID` instead of `isVoid(currentReturnType)`, rejecting values returned from `ptr void` functions; `int&` return rejects global non-ref `int` |
+| L-09 | `semantic/type/type.cxx` | `tktype::isCompatible(INVALID, INVALID)` returns `true` |
+| L-10 | `ir/ir.cxx` | `verifyBlock()` has no `case IRcode::ALLOC:` or `case IRcode::FREE:`, rejecting every block with heap ops; `verifyFunction()` nests `ALLOC`/`FREE` switch inside `if (instruction.opcode == IRcode::RET)` (dead code) |
+| L-11 | `safetifier/state/src/pointer.cpp` | `getPointerState()` switch omits `case AllocationState::UNKNOWN:` (so `{LIVE, UNKNOWN}` returns `VALID`); `DANGLING` check runs before `mayBeNull` |
+| L-12 | `safetifier/state/src/memory_state_merging.cpp` | `mergeAllocation(UNKNOWN, LIVE)` yields `MAYBE_FREED`; `mergeAllocation(nullopt, nullopt)` leaves `id` uninitialized; one-sided keys preserved verbatim; branch `ALLOC` IDs can collide |
+| L-13 | `safetifier/cfg/analysis/dataflow/solver/solver.cxx` | `oldOut` defaults to `MemoryState{}`, skipping `setExitState` on empty output blocks; `ALLOC` inside loops increments `nextAllocationId` monotonically, risking non-termination |
+| L-14 | `safetifier/sair/analyses/uaf/uaf.cxx` | `analyzeInstruction` `STORE` has misplaced `{` making valid `STORE` UB; `CALL` has misplaced `{` always returning `SAFE`; `analyzeCall` returns `HAVE_UNKOWNS` for 0-argument calls |
+| L-15 | `safetifier/sair/analyses/uaf/uaf_methods.h` & `uaf.cxx` | `getAllocationState(AllocationId id)` actually treats its parameter as a `VariableId` pointer lookup |
 
 ## 4. Unused / Incomplete Scaffolding
 
@@ -51,15 +55,17 @@ This catalog consolidates **every defect verified by direct source inspection** 
 - `safetifier/borrow/MemoryModel/state.h` (not in CMake, no implementation)
 - `FreeInfo`, `UAFDiagnostic`, `analyzeUAF::messtype` (never constructed/used)
 - `cmake/compiler_options.cmake` `set_compiler_options()` (never invoked)
-- `compiler/tkc_frontend/CMakeLists.txt` (empty target, never added by root CMake)
 - `compiler/tkc_diagnostics/` (never called by any subsystem)
 
-## 5. Documentation & Metadata Drift
+## 5. Previously Documented Defects Now Resolved
 
-- `eco.toml` reports `branch = "stabletk"` and `ci = true` (local `.git/HEAD` is `maintk`; no `.github/` directory exists locally).
-- `ARCHITECTURE.md` still shows `src/lexer.cxx` only and lists old `docs/` subdirectory names (`docs/ast/`, `docs/ir/`, etc.).
-- `docs/examples.md` and `README.md` illustrate planned features (`Limits`, `Temp`, `ODS`, `stat`, `++`) not present in `compiler/`.
-- `source_loader.cxx` comment refers to `binaries/ios.tk` while code loads `<stdlib>/<name>.tk`.
+- `SourceLocation` / `source_location`: no longer an uninitialized reference `spos` with private constructor.
+- `parser::isHeapAllocationDeclaration()`: now implemented in `parser/src/memory.cxx`.
+- `SourceLoader::standardLibraryRoot()` Windows path: now uses raw string literal `R"(C:\.TKlang\tklib\stdlib)"`.
+- `test_source_loader.cxx` include casing and `main.tk` fixture: `#include "source/source_loader.hxx"` is lowercase and `start;`, `middle;`, `end;` are uncommented.
+- `safetifier/cfg/` `#include` paths: now match the moved `safetifier/cfg/` directory.
+- `analyzeCall()` switch fallthrough: fixed with `continue;` in every case (and return type changed to `uaf_results`).
+- `diagnostics::throw_diagnostic`: now implemented in `src/throw_diagnostic.cxx`.
 
 ---
 

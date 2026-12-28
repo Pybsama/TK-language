@@ -6,18 +6,19 @@
 
 ## 1. Призначення
 
-`tkc_diagnostics` надає початкові переліки таксономії діагностики (`subsystem`, `level`), структуру `diagnostic_info`, не реалізоване оголошення `diagnostics::throw_diagnostic` і генератор випадкових 6-символьних кодів діагностики (`diagnostic_code_gen`).
+`tkc_diagnostics` містить таксономію діагностики (`subsystem`, `level`), запис `diagnostic_info` із вбудованим `gor::object`, генератор випадкових 6-символьних кодів помилок (`diagnostic_code_gen`) та консольне форматування через `diagnostics::throw_diagnostic` (`src/throw_diagnostic.cxx`).
 
-Наразі ця підсистема **не** викликається жодним іншим компонентом компілятора.
+Наразі **не** викликається з жодної іншої підсистеми компілятора.
 
 ## 2. Документи цього розділу
 
-| Документ | Основні файли |
+| Документ | Основні файли коду |
 |---|---|
-| [Двигун діагностики](diagnostics-engine.md) | `diagnostic_types.hxx`, `diagnostics_definitions.hxx`, `src/diagnostic_code_generator.cxx` |
+| [Рушій діагностики](diagnostics-engine.md) | `diagnostic_types.hxx`, `diagnostics_definitions.hxx`, `src/diagnostic_code_generator.cxx`, `src/throw_diagnostic.cxx` |
 
-**Ціль CMake:** `tkc_diagnostic` *(зверніть увагу на однину відносно каталогу `tkc_diagnostics`)*
+**Ціль CMake:** `tkc_diagnostic` *(однина відносно каталогу `tkc_diagnostics`)*  
+**Збірний заголовок:** `include/diagnostic.hxx`
 
 ---
 
-**Пов’язані матеріали:** [Головний індекс](../index.md) · [Спільна інфраструктура та SourceLocation](../frontend/common-and-source-location.md) · [Система збирання](../development/build-system.md)
+**Пов’язані матеріали:** [Індекс документації](../index.md) · [Глобальний реєстр об’єктів](../global-object-register/index.md) · [Спільна інфраструктура](../frontend/common-and-source-location.md) · [Система збирання](../development/build-system.md)

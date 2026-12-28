@@ -14,16 +14,18 @@ Every claim in this documentation is verified against the current C++20 source t
 
 | Directory / File | Role |
 |---|---|
-| [`compiler/tkc_frontend/`](frontend/index.md) | Source file I/O, `SourceLocation`, `SourceLoader`, `lexer`, AST, recursive-descent `parser` |
+| [`compiler/tkc_frontend/`](frontend/index.md) | Source file I/O, `SourceLocation`, `SourceLoader`, `lexer`, AST, recursive-descent `parser`, and frontend unit tests |
+| [`compiler/tkc_global_object_register/`](global-object-register/index.md) | Global Object Register (GOR / legacy GST) mapping `gor::ObjectID` to `{types, SourceLocation}` |
 | [`compiler/tkc_static_analysis/semantic/`](semantic/index.md) | Semantic type system, symbol model, scoped `smbTable`, AST `analyzer` |
-| [`compiler/tkc_static_analysis/safetifier/`](safetifier/index.md) | Abstract `MemoryState`, `MemoryStateMerger`, `borrow/` scaffolding, and `sair/` (CFG, dataflow, solver, UAF) |
+| [`compiler/tkc_static_analysis/safetifier/`](safetifier/index.md) | Abstract `MemoryState`, `MemoryStateMerger`, `borrow/` scaffolding, `cfg/` (CFG engine, dataflow, solver), and `sair/analyses/uaf/` |
 | [`compiler/tkc_ir_middleend/`](intermediate-representation/index.md) | IR data model, `IRBuilder`, `alloc_free.cxx`, structural verifier |
-| [`compiler/tkc_diagnostics/`](diagnostics/index.md) | Diagnostic enums (`subsystem`, `level`), `diagnostic_info`, `diagnostic_code_gen` |
-| `include/` | Umbrella headers (`lexer.hxx`, `semantic.hxx`, `ir.hxx`, `sair.hxx`) |
+| [`compiler/tkc_diagnostics/`](diagnostics/index.md) | Diagnostic enums (`subsystem`, `level`), `diagnostic_info`, `diagnostic_code_gen`, `throw_diagnostic` |
+| `include/` | 11 umbrella headers (`cfg.hxx`, `diagnostic.hxx`, `gor.hxx`, `ir.hxx`, `lexer.hxx`, `ms.hxx`, `parser.hxx`, `sair.hxx`, `semantic.hxx`, `source.hxx`, `uaf_analysis.hxx`) |
 | `cmake/` | Shared GCC warning and optimization flags (`compiler_options.cmake`) |
-| `tests/` | CTest unit tests (`test_lexer.cxx`, `test_source_loader.cxx`) and fixtures |
-| `CMakeLists.txt` | Root CMake 3.20 / C++20 project configuration and `tkc_includes` interface target |
+| `CMakeLists.txt` | Root CMake 3.20 / C++20 project configuration |
 | `eco.toml` | Project metadata and self-reported component/feature flags |
+
+*(Note: unit tests live inside `compiler/tkc_frontend/{common,lexer,parser}/tests/`; there is no top-level `tests/` directory.)*
 
 ## 3. Verified Implementation Status
 
@@ -31,11 +33,12 @@ Every claim in this documentation is verified against the current C++20 source t
 
 | Subsystem / Component | Verified Status | Notes |
 |---|---|---|
-| Frontend — Common (`file`, `sourcepos.hxx`) | Implemented (with defect) | `inline SourceLocation& spos;` is an uninitialized reference declaration |
-| Frontend — `SourceLoader` | Implemented (with defect) | `inc`/`use` expansion; unescaped Windows path literal in `standardLibraryRoot()` |
-| Frontend — `lexer` | Implemented | Scans keywords, identifiers, numbers, strings, chars, operators, `//` comments; `mut` is tokenized but not parsed |
-| Frontend — AST (`exprs.hxx`, `stmts.hxx`) | Implemented | `Expr` and `stmt` hierarchies with `std::unique_ptr` ownership |
-| Frontend — `parser` | Implemented (with defect) | `isHeapAllocationDeclaration()` is declared and called but has no definition |
+| Frontend — Common (`file`, `sourcepos.hxx`) | Implemented | `SourceLocation` is default-constructible/copyable with `inline SourceLocation source_location;` |
+| Frontend — `SourceLoader` | Implemented (with compile mismatch) | `inc`/`use` expansion; Windows path fixed to `R"(C:\.TKlang\tklib\stdlib)"`; still calls 1-arg `lexer::mainlexer(source)` |
+| Frontend — `lexer` | Implemented (with defects) | Scans keywords, identifiers, numbers, strings, chars, operators, `//` comments; duplicate `std::string src;`, reversed `source_name = filename;`, `tokenLocation` set once before loop; `mut` tokenized but not parsed |
+| Frontend — AST (`exprs.hxx`, `stmts.hxx`) | Implemented | `Expr` and `stmt` hierarchies with `std::unique_ptr`; `varDeclStmt`, `parameters`, `fnstmt` carry `gor::ObjectID id` |
+| Frontend — `parser` | Implemented | Split across `expressions.cxx`, `memory.cxx`, `statements.cxx`; `isHeapAllocationDeclaration()` and `isPostfixDereference()` are implemented; registers declarations in `global_object_register` |
+| Global Object Register (`tkc_global_object_register/`) | Initial foundation (with defects) | Header uses `gor::ObjectID`/`GOR`, but `src/global_symbol_table.cxx` still uses `gst::ObjectID`/`global_symbol_table_methods::`; non-`inline` global instance |
 | Semantic — Type system (`type.hxx`, `type.cxx`) | Implemented | Recursive `Type` with `isPtr`, `isRef`, `pointeeType`, and `tktype::isCompatible` |
 | Semantic — Symbols & scopes (`symbol.*`, `smb.*`) | Implemented | Stack of hash maps; tracks `scopeDepth` and `referentScopeDepth` |
 | Semantic — `analyzer` | Implemented (with defects) | Validates decls, exprs, stmts, `main`, return paths; subtle bugs in `analyzeVariable` reference branch |
@@ -44,10 +47,10 @@ Every claim in this documentation is verified against the current C++20 source t
 | Safetifier — `MemoryState` (`state/`) | Implemented | Monotonic `AllocationId`, allocation/pointer maps, `freeAllocation`, `getPointerState` |
 | Safetifier — `MemoryStateMerger` | Implemented | Join over allocations and pointers, `std::optional` overloads |
 | Safetifier — Borrow (`borrow/MemoryModel/state.h`) | Header scaffolding only | Defines `BorrowKind`, `BorrowInfo`, `borrowState`, `state`; not in CMake |
-| Safetifier — SAIR CFG (`sair/cfg/`) | Implemented (with build defects) | `sair/CMakeLists.txt` stale paths; wrong `#include`; duplicate `worklist` inline definitions |
-| Safetifier — SAIR Dataflow & Solver | Implemented (with build defects) | BFS reachability, RPO, `transfer*` functions, worklist fixed-point `DataFlowSolver` |
-| Safetifier — SAIR UAF (`sair/analyses/uaf/`) | Partial (with defects) | Brace/fallthrough bugs in `STORE`, `CALL`, and `analyzeCall`; no leak analyzer |
-| Diagnostics (`tkc_diagnostics/`) | Initial foundation | Enums, structs, `generate_code()` (missing `return` on collision); `throw_diagnostic` undefined |
+| Safetifier — CFG (`safetifier/cfg/`) | Implemented (with defect) | Moved out of `sair/` into `safetifier/cfg/`; duplicate `worklist` inline definitions in `cfg.hxx` |
+| Safetifier — Dataflow & Solver (`safetifier/cfg/analysis/dataflow/`) | Implemented | BFS reachability, RPO, `transfer*` functions, worklist fixed-point `DataFlowSolver` |
+| Safetifier — SAIR UAF (`safetifier/sair/analyses/uaf/`) | Partial (with defects) | `analyzeCall` returns `uaf_results` (switch fallthrough fixed); brace/UB bugs remain in `analyzeInstruction` `STORE` and `CALL`; no leak analyzer |
+| Diagnostics (`tkc_diagnostics/`) | Initial foundation (with defects) | Added `subsystem::none`, `object` field, and `src/throw_diagnostic.cxx` (multi-char literal `': '`); collision bug in `generate_code()` |
 | Limits, Temp, ODS | Planned only | Described in `README.md` and `docs/examples.md`; no implementation in `compiler/` |
 | Backend / Code generation | Planned only | Not present in repository |
 
@@ -58,10 +61,11 @@ Every claim in this documentation is verified against the current C++20 source t
 - [Architecture](architecture/index.md) — High-level vs actual architecture, module boundaries, data flow, repository evolution
 - [Language Reference](language/index.md) — Verified EBNF grammar, implemented syntax, types, memory model, and contrast with planned features
 - [Frontend](frontend/index.md) — File I/O, `SourceLocation`, `SourceLoader`, `lexer`, AST, and `parser`
+- [Global Object Register](global-object-register/index.md) — `GOR`, `gor::ObjectID`, `object`, and `types`
 - [Semantic Analysis](semantic/index.md) — Type system, symbol table, scopes, `analyzer`, expressions, statements, and variables
 - [Intermediate Representation](intermediate-representation/index.md) — IR data model, `IRBuilder`, and IR verification
 - [Safetifier and SAIR](safetifier/index.md) — Reusable memory model, state merging, borrow scaffolding, CFG engine, dataflow solver, and UAF analysis
-- [Diagnostics](diagnostics/index.md) — Diagnostic taxonomy and code generator
+- [Diagnostics](diagnostics/index.md) — Diagnostic taxonomy, code generator, and `throw_diagnostic`
 - [Development, Build, and Tests](development/index.md) — CMake targets, compiler options, CTest suite, and consolidated verified issues
 
 ### Reference

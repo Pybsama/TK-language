@@ -1,4 +1,4 @@
-# Архітектурний огляд
+# Огляд архітектури
 
 **Мова:** Українська | [English](../../en/architecture/overview.md)
 
@@ -6,66 +6,66 @@
 
 ## 1. Вступ
 
-`tkc` організовано як модульне дерево компіляторних бібліотек C++20, розділене на чотири каталоги верхнього рівня в `compiler/`:
+`tkc` структуровано як модульне дерево бібліотек компілятора на C++20, поділене на п’ять каталогів верхнього рівня у `compiler/`:
 
-- `compiler/tkc_frontend/` — отримання сирцевого коду, токенізація, визначення AST, рекурсивно-низхідний парсинг.
-- `compiler/tkc_static_analysis/` — семантичний аналіз на рівні AST (`semantic/`) та інфраструктура статичного аналізу безпеки пам’яті (`safetifier/`, який наразі також містить `sair/` і `borrow/`).
-- `compiler/tkc_ir_middleend/` — незалежне від синтаксису проміжне представлення (`ir/`).
-- `compiler/tkc_diagnostics/` — спільні типи діагностики та генерація випадкових діагностичних кодів.
+- `compiler/tkc_frontend/` — отримання вихідних файлів, токенізація, визначення AST, рекурсивно-низхідний парсинг та модульні тести фронтенду.
+- `compiler/tkc_global_object_register/` — Глобальний реєстр об’єктів (GOR / стара назва GST), що зіставляє `gor::ObjectID` із `{types, SourceLocation}`.
+- `compiler/tkc_static_analysis/` — семантичний аналіз рівня AST (`semantic/`) і статична інфраструктура безпеки пам’яті (`safetifier/`, яка містить `state/`, `borrow/`, `cfg/` та `sair/`).
+- `compiler/tkc_ir_middleend/` — проміжне представлення, незалежне від синтаксису (`ir/`).
+- `compiler/tkc_diagnostics/` — спільні метадані діагностики, генерація випадкових кодів помилок і форматування консольного виводу.
 
-## 2. Призначення та відповідальність
+## 2. Призначення та відповідальності
 
-Архітектура спрямована на дотримання чітких меж між представленнями:
+Архітектура має на меті підтримувати чіткі межі представлень:
 
-1. **Сирцевий текст → токени:** виконується `file`, `SourceLoader` і `lexer`.
-2. **Токени → AST:** виконується `parser`, формуючи вузли `program`, `stmt` та `Expr`.
-3. **Валідація AST:** виконується `semantic` (`analyzer`, `Type`, `symbol`, `smbTable`).
-4. **Представлення IR:** виконується `tkc_ir_middleend` (`IRModule`, `IRFunction`, `BasicBlock`, `IRInstruction`, `IRBuilder`).
-5. **Аналіз безпеки пам’яті:** виконується `safetifier/state` (повторно використовувана абстрактна модель пам’яті) і `safetifier/sair` (орієнтовані на IR граф CFG, розв’язувач dataflow та перевірки UAF).
-6. **Діагностика:** заготовка в `tkc_diagnostics`.
+1. **Вихідний текст → Токени:** обробляється `file`, `SourceLoader` та `lexer`.
+2. **Токени → AST:** обробляється `parser`, який створює вузли `program`, `stmt` і `Expr`, одночасно реєструючи оголошення в `global_object_register`.
+3. **Валідація AST:** обробляється `semantic` (`analyzer`, `Type`, `symbol`, `smbTable`).
+4. **Представлення IR:** обробляється `tkc_ir_middleend` (`IRModule`, `IRFunction`, `BasicBlock`, `IRInstruction`, `IRBuilder`).
+5. **Аналіз безпеки пам’яті:** обробляється `safetifier/state` (повторно використовувана абстрактна модель пам’яті), `safetifier/cfg` (CFG/dataflow/розв’язувач) і `safetifier/sair/analyses/uaf` (перевірки UAF).
+6. **Діагностика:** базова реалізація у `tkc_diagnostics` (`throw_diagnostic.cxx` і `diagnostic_code_generator.cxx`).
 
 ## 3. Архітектура
 
 ### 3.1 Перевірений граф реалізованих компонентів
 
-Суцільні стрілки позначають перевірені залежності `#include` або залежності на рівні типів у поточному коді. Пунктирні стрілки позначають **відсутні** етапи конвеєра, які **не** реалізовано.
+Суцільні стрілки показують перевірені залежності `#include` або типів у поточному дереві коду. Пунктирні стрілки позначають **відсутні** етапи конвеєра, які ще **не** реалізовані.
 
 ```mermaid
 flowchart TD
-    FILE["common/file (file)"] --> SL["common/source (SourceLoader)"]
-    SPOS["common/sourcepos.hxx (SourceLocation / spos)"] --> FILE
+    SPOS["common/sourcepos.hxx (SourceLocation / source_location)"] --> FILE["common/file (file)"]
     SPOS --> LEX["lexer (lexer, token, tokenType)"]
-    SPOS --> DIAG["tkc_diagnostics"]
+    SPOS --> GOR["tkc_global_object_register (GOR, gor::ObjectID, object)"]
+    GOR --> DIAG["tkc_diagnostics"]
+    GOR --> AST["ast (Expr, stmt, typeinfo, program)"]
+    GOR --> PARSER["parser (parser)"]
+    FILE --> SL["common/source (SourceLoader)"]
     LEX --> SL
-    LEX --> AST["ast (Expr, stmt, typeinfo, program)"]
-    LEX --> PARSER["parser (parser)"]
+    LEX --> AST
+    LEX --> PARSER
     AST --> PARSER
     AST --> SEM["semantic (analyzer, Type, symbol, smbTable)"]
-    IR["tkc_ir_middleend (IRModule, IRFunction, IRBuilder)"] --> SAIR_CFG["safetifier/sair/cfg"]
+    IR["tkc_ir_middleend (IRModule, IRFunction, IRBuilder)"] --> SAIR_CFG["safetifier/cfg"]
     STATE["safetifier/state (MemoryState, MemoryStateMerger)"] --> SAIR_CFG
     STATE --> BORROW["safetifier/borrow/MemoryModel/state.h (лише заголовок)"]
     IR --> SAIR_UAF["safetifier/sair/analyses/uaf (analyzeUAF)"]
     STATE --> SAIR_UAF
     SAIR_CFG --> SAIR_UAF
 
-    SEM -. "НЕ РЕАЛІЗОВАНО: зниження AST→IR" .-> IR
-    SAIR_UAF -. "НЕ РЕАЛІЗОВАНО: бекенд / кодогенерація" .-> BACKEND["Цільовий бекенд (заплановано)"]
+    SEM -. "НЕ РЕАЛІЗОВАНО: AST→IR lowering" .-> IR
+    SAIR_UAF -. "НЕ РЕАЛІЗОВАНО: backend / codegen" .-> BACKEND["Цільовий бекенд (заплановано)"]
 ```
 
-### 3.2 Розмежування Safetifier і SAIR
+### 3.2 Розмежування між Safetifier і SAIR
 
-У концептуальній архітектурі TK Language:
-
-- **Safetifier** — це повторно використовувана бібліотека аналізу безпеки пам’яті (абстрактний стан пам’яті, злиття станів, майбутні перевірки borrow).
-- **SAIR** (*Semantic Analysis for Intermediate Representation*) — це спеціалізований споживач на рівні IR, який будує CFG з `IRFunction`, запускає поширення потоків даних над `MemoryState` та перевіряє інструкції IR на коректність операцій із пам’яттю.
-
-У **фактичній структурі репозиторію** SAIR розташований усередині `compiler/tkc_static_analysis/safetifier/sair/`, а не в `compiler/tkc_ir_middleend/`. Його код безпосередньо використовує `IRFunction`/`IRInstruction` з `ir/ir.hxx` та `MemoryState`/`MemoryStateMerger` із `safetifier/state/`.
+- **Safetifier** (`compiler/tkc_static_analysis/safetifier/`) — повторно використовувана бібліотека аналізу безпеки пам’яті з абстрактною моделлю пам’яті (`state/`), злиттям станів, заготовкою borrow (`borrow/`) та рушієм CFG/dataflow (`cfg/`).
+- **SAIR** (*Semantic Analysis for Intermediate Representation*, `safetifier/sair/`) містить аналізи, специфічні для IR — наразі `sair/analyses/uaf/`.
 
 ## 4. Внутрішня реалізація
 
 ### 4.1 Незалежність представлень
 
-TK Language підтримує **три окремі представлення типів** без автоматичної прив’язки:
+TK Language підтримує **три окремі представлення типів** без автоматичного зв’язку:
 
 | Рівень | Представлення типу | Розташування |
 |---|---|---|
@@ -73,42 +73,48 @@ TK Language підтримує **три окремі представлення 
 | Семантичний | `struct Type { typekind kind; bool isPtr; bool isRef; std::shared_ptr<Type> pointeeType; }` | `compiler/tkc_static_analysis/semantic/type/type.hxx` |
 | IR | `enum class IRType { VOID, I8, I16, I32, I64, F32, F64, PTR }` | `compiler/tkc_ir_middleend/ir/ir.hxx` |
 
-Перетворення `typeinfo` → `Type` реалізоване в `analyzer::resolvetype()`. Перетворення `Type` → `IRType` **не** реалізоване, оскільки прохід зниження AST до IR наразі відсутній.
+Перетворення з `typeinfo` у `Type` реалізовано в `analyzer::resolvetype()`. Перетворення з `Type` в `IRType` **не** реалізовано, оскільки зниження AST до IR ще відсутнє.
 
-### 4.2 Модель володіння в підсистемах
+### 4.2 Модель володіння між підсистемами
 
-| Компонент | Патерн володіння | Ризик / інваріант |
+| Компонент | Патерн володіння | Ризик / Інваріант |
 |---|---|---|
-| AST (`Expr`, `stmt`, `program`) | Ексклюзивне володіння через `std::unique_ptr` (`ExprPtr`, `stmtptr`) | Безпечне знищення дерева; відсутність циклів спільного володіння |
-| `parser` | `std::vector<token>* tokens` без володіння | Викликач зобов’язаний зберігати вектор токенів під час `mainparse()` |
-| `Type` | Спільне володіння через `std::shared_ptr<Type> pointeeType` | Використання за значенням як незмінної структури; рекурсивні рівність і форматування |
-| `IRBuilder` | `IRModule* module` без володіння | Викликач має зберігати живий `IRModule` і уникати висячих вказівників |
-| `cfg::control_flow_graph` | `const IRFunction* function` без володіння | `function` та її `blocks` мають жити довше за CFG і не реалокуватися |
-| `analyzeUAF` | Змінюване посилання без володіння `MemoryState& memory` | Викликач має зберігати `MemoryState`; частина методів ігнорує `this->memory` і приймає явний параметр `const MemoryState&` |
-| `SourceLocation` | Глобальне посилання `inline SourceLocation& spos;` | **Дефект:** оголошено як неініціалізоване посилання; приватний конструктор забороняє інстанціювання |
+| AST (`Expr`, `stmt`, `program`) | Ексклюзивне володіння через `std::unique_ptr` (`ExprPtr`, `stmtptr`) | Безпечне знищення дерева; оголошення зберігають `gor::ObjectID` |
+| `parser` | Неволодіючий `std::vector<token>* tokens` | Викликач має тримати вектор токенів живим під час `mainparse()` |
+| `Type` | Спільне володіння через `std::shared_ptr<Type> pointeeType` | Використання як незмінних значень; рекурсивні рівність і форматування |
+| `GOR` (`global_object_register`) | Не-`inline` глобальний екземпляр у заголовку | **Дефект:** порушення ODR у кількох TU; розбіжність імен заголовок/реалізація |
+| `IRBuilder` | Неволодіючий `IRModule* module` | Викликач має тримати `IRModule` живим і уникати висячих вказівників |
+| `cfg::control_flow_graph` | Неволодіючий `const IRFunction* function` | `function` та її `blocks` мають пережити CFG і не реаллокуватися |
+| `analyzeUAF` | Неволодіюче змінне посилання `MemoryState& memory` | Викликач має тримати `MemoryState` живим; частина методів ігнорує `this->memory` і бере окремий `const MemoryState&` |
+| `SourceLocation` | Глобальний `inline SourceLocation source_location;` | Конструюється за замовчуванням і копіюється; `line`/`column` без ініціалізаторів |
 
 ## 5. Публічний API та інтерфейси
 
-Збірні заголовкові файли у `include/` експортують чотири підсистеми:
+Збірні заголовкові файли у `include/` (11 файлів):
 
-- `include/lexer.hxx` → `lexer.hxx`, `tokens.hxx`
-- `include/semantic.hxx` → `analyzer.hxx`, `type.hxx`, `smbtable.hxx`, `symbol.hxx`
-- `include/ir.hxx` → `ir.hxx`, `ir_methods.hxx`
-- `include/sair.hxx` → `cfg/engine/cfg.hxx`, `cfg/engine/edge.hxx`, `cfg/analysis/cfg.h`, `cfg/analysis/dataflow/solver/solver.hxx`, `analyses/uaf/uaf_methods.h`, `analyses/uaf/uaf_state.h`
-
-Для `parser`, `ast`, `source_loader`, `safetifier/state` і `diagnostics` збірні заголовки відсутні.
+- `include/cfg.hxx` → `safetifier/cfg/...`
+- `include/diagnostic.hxx` → `tkc_diagnostics/{diagnostics_definitions,diagnostic_types}.hxx`
+- `include/gor.hxx` → `tkc_global_object_register/{global_object_register,types}.hxx`
+- `include/ir.hxx` → `tkc_ir_middleend/ir/{ir,ir_methods}.hxx`
+- `include/lexer.hxx` → `tkc_frontend/lexer/{lexer,tokens}.hxx`
+- `include/ms.hxx` → `memory_state_merging.h` *(дефект: підключено двічі, пропущено `memory_state.h`)*
+- `include/parser.hxx` → `tkc_frontend/parser/parser.hxx` *(без префікса `compiler/`)*
+- `include/sair.hxx` → застарілі `safetifier/sair/cfg/...` + `sair/analyses/uaf/...`
+- `include/semantic.hxx` → `semantic/{analyzer,type,symboltable,symbol}/...`
+- `include/source.hxx` → `tkc_frontend/common/{file,source}/...` *(без префікса `compiler/`)*
+- `include/uaf_analysis.hxx` → `safetifier/sair/analyses/uaf/{uaf_state,uaf_methods}.*`
 
 ## 6. Приклади та сценарії використання
 
-Оскільки в репозиторії немає виконуваного драйвера з `main()`, підсистеми наразі викликаються безпосередньо як бібліотеки (як у `tests/test_lexer.cxx` і `tests/test_source_loader.cxx`). Точну передачу даних між етапами описано в документі [Потік даних і конвеєр](data-flow-and-pipeline.md).
+Оскільки у репозиторії немає виконуваного драйвера компілятора з `main()`, підсистеми наразі викликаються безпосередньо як бібліотеки (як показано в `compiler/tkc_frontend/{common,lexer,parser}/tests/`). Див. [Потік даних і конвеєр](data-flow-and-pipeline.md).
 
 ## 7. Обмеження
 
-- **Відсутній драйвер компілятора:** немає CLI-бінарника (`tkc`), який об’єднує етапи.
-- **Відсутнє зниження AST→IR:** `tkc_frontend` / `semantic` та `tkc_ir_middleend` повністю роз’єднані.
-- **Відсутня інтеграція діагностики:** фронтенд, семантичний аналізатор, IRBuilder і SAIR повідомляють про помилки через `std::cerr` або винятки C++, а не через `tkc_diagnostics`.
-- **Відсутній бекенд:** генерації цільового коду (x86_64, ARM64) немає.
-- **Розсинхронізація системи збирання:** `CMakeLists.txt` і `sair/CMakeLists.txt` містять застарілі шляхи після рефакторингу; див. [Система збирання](../development/build-system.md).
+- **Немає драйвера компілятора:** Відсутній CLI-бінарник (`tkc`), який поєднує етапи.
+- **Немає зниження AST→IR:** `tkc_frontend` / `semantic` і `tkc_ir_middleend` повністю від’єднані.
+- **Немає інтеграції діагностики:** Фронтенд, семантичний аналізатор, `IRBuilder` і SAIR повідомляють помилки через `std::cerr` або винятки C++ замість `tkc_diagnostics`.
+- **Немає бекенду:** Генерація цільового коду (x86_64, ARM64) відсутня.
+- **Розсинхронізація системи збирання:** Див. [Система збирання](../development/build-system.md) та [Перевірені проблеми](../development/verified-issues.md).
 
 ---
 

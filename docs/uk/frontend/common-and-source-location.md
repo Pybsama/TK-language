@@ -1,4 +1,4 @@
-# Спільна інфраструктура та SourceLocation
+# Спільна інфраструктура та позиція у вихідному коді
 
 **Мова:** Українська | [English](../../en/frontend/common-and-source-location.md)
 
@@ -8,35 +8,36 @@
 
 **Розташування:** `compiler/tkc_frontend/common/`
 
-Каталог `common` надає читання файлів (`file`), спільне відстеження позиції в сирцевому файлі (`SourceLocation`) та містить `SourceLoader` (описано окремо в [SourceLoader](source-loader.md)).
+Каталог `common` забезпечує читання файлів (`file`), спільне відстеження позицій у сирцевому коді (`SourceLocation`), `SourceLoader` (описано окремо в [SourceLoader](source-loader.md)) і набір тестів `source_loader_test` у `common/tests/`.
 
-## 2. Призначення та відповідальність
+## 2. Призначення та відповідальності
 
-- **`file`** перевіряє розширення файлу (`.tk` або `.tkl`), відкриває файл у бінарному режимі, зчитує весь його вміст у `std::string` та записує шлях у `spos`.
-- **`SourceLocation`** моделює курсор `(filename, line, column)`, задуманий як синглтон для `file`, `lexer` та `tkc_diagnostics`.
+- **`file`** перевіряє розширення вихідного файлу (`.tk` або `.tkl`), відкриває його в двійковому режимі, зчитує весь вміст у `std::string` і записує ім’я файлу в глобальний `source_location`.
+- **`SourceLocation`** моделює значення позиції `(filename, line, column)`, яке використовується в `file`, `lexer`, `token`, `gor::object` і `tkc_diagnostics`.
 
 ## 3. Архітектура
 
 - `file` залежить від `common/sourcepos.hxx`.
 - `lexer` залежить від `file/file.hxx` і `common/sourcepos.hxx`.
-- `tkc_diagnostics` залежить від `common/sourcepos.hxx`.
+- `tkc_global_object_register` залежить від `common/sourcepos.hxx`.
+- `tkc_diagnostics` залежить від `gor.hxx` і `common/sourcepos.hxx`.
 
 ## 4. Внутрішня реалізація
 
 ### 4.1 `file::readFile(const std::string& path)` (`common/file/file.cxx`)
 
 Кроки виконання:
-1. Викликає `spos.setFilename(path)` **до** перевірки розширення чи відкриття файлу.
+1. Викликає `source_location.setFilename(path)` **до** перевірки розширення або відкриття файлу.
 2. Витягує `std::filesystem::path(path).extension().string()`.
-3. Відхиляє будь-яке розширення, крім `.tk` або `.tkl`, винятком `std::runtime_error("Invalid file extension: " + extension + ". Expected .tk or .tkl")`.
-4. Відкриває `std::ifstream input(path, std::ios::binary)`. Якщо `!input.is_open()`, кидає `std::runtime_error("Cannot open file: " + path)`.
+3. Відхиляє будь-яке розширення, крім `.tk` або `.tkl`, викидаючи `std::runtime_error("Invalid file extension: " + extension + ". Expected .tk or .tkl")`.
+4. Відкриває `std::ifstream input(path, std::ios::binary)`. Якщо `!input.is_open()`, викидає `std::runtime_error("Cannot open file: " + path)`.
 5. Копіює `input.rdbuf()` у `std::stringstream`.
-6. Перевіряє `input.bad()` і кидає `std::runtime_error("Failed to read file: " + path)` у разі збою вводу/виводу.
+6. Перевіряє `input.bad()` і викидає `std::runtime_error("Failed to read file: " + path)` у разі помилки вводу/виводу.
 7. Повертає `buffer.str()`.
 
-**Примітка:** завдяки бінарному режиму закінчення рядків CRLF (`\r\n`) зберігаються без змін; `lexer` обробляє `\r` як пробільний символ через `std::isspace`.
+**Примітка:** Завдяки двійковому режиму переведення рядків CRLF (`\r\n`) зберігаються без змін; `lexer::advance()` явно відстежує `\r`, `\n` і `\r\n`.
 
-### 4.2 `SourceLocation` і `spos` (`common/sourcepos.hxx`)
+### 4.2 `SourceLocation` і `source_location` (`common/sourcepos.hxx`)
 
 ```cpp
 class SourceLocation {
@@ -45,34 +46,32 @@ private:
     uint32_t line;
     uint32_t column;
 
-    SourceLocation() = default;
-    SourceLocation(const SourceLocation&) = delete;
-    SourceLocation& operator=(const SourceLocation&) = delete;
-    SourceLocation(SourceLocation&&) = delete;
-    SourceLocation& operator=(SourceLocation&&) = delete;
 public:
-    void addColumn();
-    void addLine();
-    void setFilename(const std::string& value);
-    void setLine(uint32_t value);
-    void setColumn(uint32_t value);
-    const std::string& getFilename() const;
-    uint32_t getLine() const;
-    uint32_t getColumn() const;
+    SourceLocation() = default;
+
+    void addColumn() { ++column; }
+    void addLine() { ++line; }
+    void setFilename(const std::string& value) { filename = value; }
+    void setLine(uint32_t value) { line = value; }
+    void setColumn(uint32_t value) { column = value; }
+    const std::string& getFilename() const { return filename; }
+    uint32_t getLine() const { return line; }
+    uint32_t getColumn() const { return column; }
 };
 
-inline SourceLocation& spos;
+inline SourceLocation source_location;
 ```
 
-**Критичний перевірений дефект:** `inline SourceLocation& spos;` оголошує змінну-посилання **без ініціалізатора**. У C++20 це некоректна конструкція (`declaration of reference variable 'spos' requires an initializer`), а конструктор `SourceLocation` є `private` без фабричного методу, тому жодна одиниця трансляції, що включає `sourcepos.hxx`, не скомпілюється в поточному вигляді.
+`SourceLocation` підтримує конструювання за замовчуванням і копіювання, тому може зберігатися за значенням у `token` і `gor::object`.
 
-Крім того, `line` і `column` не мають ініціалізаторів за замовчуванням (`= 1` або `= 0`), а `spos` є глобальним змінюваним станом — тож паралельна або вкладена токенізація (як у `SourceLoader::expandFile`) перезаписує той самий курсор.
+**Примітка:** Поля `line` і `column` не мають ініціалізаторів за замовчуванням (`= 1` або `= 0`), тому створені за замовчуванням об’єкти `SourceLocation` мають невизначені значення до явного виклику `setLine()` / `setColumn()`. Крім того, `source_location` є глобальним змінним станом — вкладений лексинг у `SourceLoader::expandFile` перезаписує його.
 
 ## 5. Публічний API та інтерфейси
 
 | Символ | Файл | Сигнатура |
 |---|---|---|
 | `file::readFile` | `common/file/file.hxx` | `std::string readFile(const std::string& path)` |
+| `SourceLocation::SourceLocation` | `common/sourcepos.hxx` | `SourceLocation() = default` |
 | `SourceLocation::addColumn` | `common/sourcepos.hxx` | `void addColumn()` |
 | `SourceLocation::addLine` | `common/sourcepos.hxx` | `void addLine()` |
 | `SourceLocation::setFilename` | `common/sourcepos.hxx` | `void setFilename(const std::string& value)` |
@@ -81,7 +80,7 @@ inline SourceLocation& spos;
 | `SourceLocation::getFilename` | `common/sourcepos.hxx` | `const std::string& getFilename() const` |
 | `SourceLocation::getLine` | `common/sourcepos.hxx` | `uint32_t getLine() const` |
 | `SourceLocation::getColumn` | `common/sourcepos.hxx` | `uint32_t getColumn() const` |
-| `spos` | `common/sourcepos.hxx` | `inline SourceLocation& spos;` *(дефект: неініціалізоване посилання)* |
+| `source_location` | `common/sourcepos.hxx` | `inline SourceLocation source_location;` |
 
 ## 6. Приклади та сценарії використання
 
@@ -90,16 +89,15 @@ file reader;
 std::string content = reader.readFile("program.tk");
 ```
 
-Зверніть увагу: `file::readFile` чутливий до регістру розширення (наприклад, `.TK` буде відхилено).
+Зверніть увагу, що `file::readFile` не приймає розширення `.tk` в іншому регістрі (наприклад, `.TK`), оскільки порівняння рядків є точним.
 
 ## 7. Обмеження
 
-- **Помилка компіляції в `spos`:** `inline SourceLocation& spos;` не має ініціалізатора, а конструктор `SourceLocation()` є `private`.
-- **Немає позицій на кожен токен:** `struct token` зберігає лише `TokenType` і `lexeme`, тож оновлення `spos` втрачаються одразу після переходу до наступного символу.
-- **Перезапис при вкладеному завантаженні:** `SourceLoader` змінює `spos` при відкритті вкладених `inc`/`use` файлів і не відновлює позицію батьківського файлу.
-- **Неповна перевірка помилки читання:** перевіряється лише `input.bad()`, а не `fail()`.
-- **Опечатка в шляху CMake:** кореневий `CMakeLists.txt` додає `common/getSource` замість `common/source`.
+- **Неініціалізовані `line` та `column`:** Об’єкти `SourceLocation`, створені за замовчуванням, залишають обидва поля `uint32_t` невизначеними.
+- **Глобальний змінний `source_location`:** `SourceLoader` і `lexer` змінюють глобальний екземпляр без збереження/відновлення позиції батьківського файлу.
+- **Неповна перевірка помилок читання:** Перевіряється лише `input.bad()` (не `fail()`).
+- **Помилка шляху у CMake:** `compiler/tkc_frontend/CMakeLists.txt` вказує `file/file.cxx` замість `common/file/file.cxx`.
 
 ---
 
-**Пов’язані матеріали:** [Індекс фронтенду](index.md) · [SourceLoader](source-loader.md) · [Лексер](lexer.md) · [Двигун діагностики](../diagnostics/diagnostics-engine.md) · [Перевірені проблеми](../development/verified-issues.md)
+**Пов’язані матеріали:** [Індекс фронтенду](index.md) · [SourceLoader](source-loader.md) · [Лексер](lexer.md) · [Глобальний реєстр об’єктів](../global-object-register/index.md) · [Рушій діагностики](../diagnostics/diagnostics-engine.md) · [Перевірені проблеми](../development/verified-issues.md)

@@ -145,10 +145,15 @@ TK-language/
 |   |   +-- ast/
 |   |   |
 |   |   +-- common/
+|   |   |   +-- tests/
 |   |   |
 |   |   +-- lexer/
+|   |   |   +-- tests/
 |   |   |
 |   |   +-- parser/
+|   |       +-- tests/
+|   |
+|   +-- tkc_global_object_register/
 |   |
 |   +-- tkc_ir_middleend/
 |   |   +-- ir/
@@ -161,20 +166,22 @@ TK-language/
 |
 +-- docs/
 |   |
-|   +-- ast/
-|   +-- frontend/
-|   +-- ir/
-|   +-- safetifier/
-|   +-- semantic/
+|   +-- en/
+|   +-- uk/
+|   +-- examples.md
 |
 +-- include/
+|   +-- cfg.hxx
+|   +-- diagnostic.hxx
+|   +-- gor.hxx
 |   +-- ir.hxx
+|   +-- lexer.hxx
+|   +-- ms.hxx
+|   +-- parser.hxx
 |   +-- sair.hxx
-|
-+-- tests/
-|   +-- fixtures/
-|   +-- test_lexer.cxx
-|   +-- test_source_loader.cxx
+|   +-- semantic.hxx
+|   +-- source.hxx
+|   +-- uaf_analysis.hxx
 |
 +-- CMakeLists.txt
 +-- ARCHITECTURE.md
@@ -268,6 +275,8 @@ lexer/
 |
 +-- src/
     +-- lexer.cxx
+    +-- read_identifiers.cxx
+    +-- read_operators.cxx
 ```
 
 Its responsibilities include recognizing:
@@ -655,35 +664,31 @@ safetifier/
 |   +-- MemoryModel/
 |       +-- state.h
 |
++-- cfg/
+|   |
+|   +-- engine/
+|   |   +-- cfg.hxx
+|   |   +-- edge.hxx
+|   |
+|   +-- analysis/
+|       +-- cfg.cxx
+|       +-- cfg.h
+|       |
+|       +-- dataflow/
+|           +-- dataflow.cxx
+|           +-- dataflowstate.cxx
+|           +-- transfer_functions.cxx
+|           |
+|           +-- solver/
+|               +-- solver.cxx
+|               +-- solver.hxx
+|
 +-- sair/
-|   |
-|   +-- CMakeLists.txt
-|   |
-|   +-- cfg/
-|   |   |
-|   |   +-- engine/
-|   |   |   +-- cfg.hxx
-|   |   |   +-- edge.hxx
-|   |   |
-|   |   +-- analysis/
-|   |       +-- cfg.cpp
-|   |       +-- cfg.h
-|   |       |
-|   |       +-- dataflow/
-|   |           +-- dataflow.cxx
-|   |           +-- dataflowstate.cxx
-|   |           +-- transferFunctions.cxx
-|   |           |
-|   |           +-- solver/
-|   |               +-- solver.cxx
-|   |               +-- solver.hxx
 |   |
 |   +-- analyses/
 |       |
-|       +-- CMakeLists.txt
-|       |
 |       +-- uaf/
-|           +-- uaf.cpp
+|           +-- uaf.cxx
 |           +-- uaf_methods.h
 |           +-- uaf_state.h
 |
@@ -990,6 +995,7 @@ tkc_diagnostics/
 |
 +-- src/
     +-- diagnostic_code_generator.cxx
+    +-- throw_diagnostic.cxx
 ```
 
 ### 10.1 Diagnostic Types
@@ -1005,6 +1011,7 @@ The current diagnostic infrastructure defines:
 - `limits`
 - `source_loader`
 - `linker`
+- `none`
 
 #### Diagnostic Levels
 
@@ -1048,18 +1055,15 @@ Important build files:
 
 The current CMake configuration defines component libraries including:
 
-- `tkc_lexer`
-- `tkc_parser`
-- `tkc_file_source`
-- `tkc_include_sourcre_get`
+- `tkc_frontend` (consolidates SourceLoader, file I/O, lexer, and parser)
+- `tkc_gst` (`compiler/tkc_global_object_register/`)
 - `tkc_ir`
 - `tkc_semantic`
-- `tkc_sftr_sair`
+- `tkc_safetifier` (consolidates CFG, dataflow, solver, and SAIR UAF analysis)
 - `tkc_sftr_state`
-- `tkc_sftr_uaf_analysis`
 - `tkc_diagnostic`
 
-An interface target, `tkc_includes`, is used to provide shared include directories.
+*(Note: several CMake target references are currently out of sync; see `docs/en/development/build-system.md` and `docs/en/development/verified-issues.md`.)*
 
 The component build configuration is evolving alongside the compiler architecture.
 
@@ -1085,21 +1089,20 @@ The current configuration includes GCC warning options and configuration-depende
 
 ## 12. Testing Architecture
 
-**Location:** `tests/`
+**Location:** `compiler/tkc_frontend/{common,lexer,parser}/tests/`
 
-Tests are maintained separately from compiler implementation.
+Unit tests live alongside their frontend components and are registered with CTest in `compiler/tkc_frontend/CMakeLists.txt` when `BUILD_TESTING` is enabled.
 
-The project uses CTest for test registration and execution.
+Currently present tests:
 
-Currently registered tests include:
-
-- Lexer tests.
-- SourceLoader tests.
+- `source_loader_test` (`compiler/tkc_frontend/common/tests/test_source_loader.cxx`)
+- `lexer_test` (`compiler/tkc_frontend/lexer/tests/test_lexer.cxx`)
+- `parser_test` (`compiler/tkc_frontend/parser/tests/test_parser.cxx`)
 
 SourceLoader fixtures are located in:
 
 ```text
-tests/fixtures/source_loader/
+compiler/tkc_frontend/common/tests/fixtures/source_loader/
 ```
 
 ### 12.1 Testing Responsibilities
@@ -1273,15 +1276,13 @@ Unnecessary architectural restructuring should be avoided when existing componen
 
 ## 16. Related Documentation
 
-Additional technical documentation is maintained in `docs/`.
+Additional technical documentation is maintained in `docs/` in both English and Ukrainian:
 
-| Directory | Subject |
+| Directory / File | Subject |
 |---|---|
-| `docs/ast/` | AST structures |
-| `docs/frontend/` | Source loading and Parser |
-| `docs/ir/` | Intermediate Representation |
-| `docs/safetifier/` | CFG, Memory State, UAF |
-| `docs/semantic/` | Semantic Analysis |
+| `docs/en/` | English technical documentation |
+| `docs/uk/` | Ukrainian technical documentation |
+| `docs/examples.md` | Conceptual language examples (includes planned features) |
 
 For development guidelines, see `CONTRIBUTING.md`.
 

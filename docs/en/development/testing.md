@@ -6,28 +6,28 @@
 
 ## 1. Introduction
 
-**Location:** `tests/`  
+**Location:** `compiler/tkc_frontend/{common,lexer,parser}/tests/`  
 **Framework:** CTest with custom lightweight standalone executables (no GoogleTest/Catch2 dependency).
 
-The three test suites are `lexer_test`, `parser_test` and `source_loader_test`.
+*(Note: there is no top-level `tests/` directory; all three test suites live inside their respective `tkc_frontend` subdirectories.)*
 
 ## 2. Purpose and Responsibilities
 
-Verify token scanning behavior of `lexer` and recursive `inc` expansion / missing-file error reporting of `SourceLoader`.
+Verify token scanning of `lexer`, recursive `inc` expansion and missing-file handling of `SourceLoader`, and AST construction / syntax rejection of `parser`.
 
 ## 3. Architecture
 
-| Test name (CTest) | Source file | Target linked | Arguments |
+| Test name (CTest) | Actual source file | Configured link target in CMake | Arguments |
 |---|---|---|---|
-| `lexer_test` | `tests/test_lexer.cxx` | `tkc_lexer`, `tkc_includes` | *(none)* |
-| `parser_test` | `tests/test_parser.cxx` | `tkc_parser`, `tkc_includes` | *(none)* |
-| `source_loader_test` | `tests/test_source_loader.cxx` | `tkc_include_sourcre_get`, `tkc_includes` | `${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/source_loader` |
+| `source_loader_test` | `compiler/tkc_frontend/common/tests/test_source_loader.cxx` *(CMake has stale `common/source/tests/...`)* | `tkc_frontend` | `${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/source_loader` *(stale; actual: `common/tests/fixtures/source_loader`)* |
+| `lexer_test` | `compiler/tkc_frontend/lexer/tests/test_lexer.cxx` | `tkc_frontend` | *(none)* |
+| `parser_test` | `compiler/tkc_frontend/parser/tests/test_parser.cxx` | `tkc_parser` *(undefined target; should be `tkc_frontend`)* | *(none)* |
 
 ## 4. Internal Implementation
 
-### 4.1 `tests/test_lexer.cxx`
+### 4.1 `lexer/tests/test_lexer.cxx`
 
-Contains 14 test cases driven by `expectTokens(scanner, name, source, expected)` (which automatically appends `{tokenType::eof, ""}` and verifies both token count and exact `(TokenType, lexeme)` pairs):
+Contains 14 test cases driven by `expectTokens(scanner, name, source, expected)` (automatically appending `{tokenType::eof, ""}` and verifying exact `(TokenType, lexeme)` pairs):
 
 1. `keywords` (20 keywords — **omits `mut`**)
 2. `identifiers`
@@ -44,9 +44,9 @@ Contains 14 test cases driven by `expectTokens(scanner, name, source, expected)`
 13. `lexer reuse: keyword`
 14. `lexer reuse: identifier`
 
-Returns `EXIT_SUCCESS` if `failed == 0`, else `EXIT_FAILURE`.
+**Verified test defect:** `expectTokens()` calls `scanner.mainlexer(source)` with **1 argument**, whereas `lexer::mainlexer` now requires **2 arguments**: `(const std::string& source, std::string source_name)`.
 
-### 4.2 `tests/test_source_loader.cxx` and Fixtures
+### 4.2 `common/tests/test_source_loader.cxx` and Fixtures
 
 Verifies:
 - `parts/two.tk` → `second;`
@@ -54,39 +54,28 @@ Verifies:
 - `main.tk` → `start; first; second; middle; second; first; second; end;` (verifies `inc` is **not** deduplicated)
 - `missing.tk` → throws `std::runtime_error` mentioning `"absent.tk"`
 
-**Verified test defects:**
-1. **Case-sensitive `#include`:** Line 1 of `test_source_loader.cxx` uses `#include "Source/source_loader.hxx"` with capital `S`, while the directory is lowercase `source/` (fails on Linux).
-2. **Fixture mismatch in `tests/fixtures/source_loader/main.tk`:**
-   ```text
-   //start;
-   inc "parts/one.tk";
-   //middle;
-   inc "parts/two.tk";
-   inc "parts/one.tk";
-   //end;
-   ```
-   `start;`, `middle;`, and `end;` are commented out with `//` (introduced in commit `a05a935`, `[fix] fix syntax in main.tk`, after PR #17 added the test in `f4fd3b5`), so the lexer skips them completely — directly contradicting `test_source_loader.cxx`, which expects `{"start", "first", "second", "middle", "second", "first", "second", "end"}`!
+The `#include "source/source_loader.hxx"` path now matches lowercase `source/`, and `common/tests/fixtures/source_loader/main.tk` now has `start;`, `middle;`, and `end;` uncommented.
 
-### 4.3 `tests/test_parser.cxx`
+### 4.3 `parser/tests/test_parser.cxx`
 
-The test passes tokens directly to the parser and checks AST structure, precedence, nested calls and syntax errors. It also checks that `new int value = 42;` declares a variable and `new ptr int(0);` produces an expression. To run it independently of the lexer and source loader, run these commands from the repository root.
-
-```sh
-c++ -std=c++20 -Icompiler/tkc_frontend -Icompiler/tkc_frontend/parser \
-    compiler/tkc_frontend/parser/src/parser.cxx compiler/tkc_frontend/parser/src/memory.cxx \
-    tests/test_parser.cxx -o parser_test
-./parser_test
-```
+Supplies tokens directly to `parser(&input).mainparse()` (bypassing `lexer` and `SourceLoader`), verifying:
+- Empty program produces zero statements.
+- Variable declaration & operator precedence (`int n = 1 + 2 * 3;`).
+- Heap allocation declaration (`new int value = 42;`) vs `newExpr` (`new ptr int(0);`).
+- Function declaration with parameter, `if`, nested `callExpr`, and `return`.
+- Rejection of invalid syntax (`int;`, `fn`, `new ptr`, `1 +`, `{`, `class Box {}`).
 
 ### 4.4 Coverage Gaps
 
-The following subsystems currently have **zero** tests in `tests/`:
+The following subsystems currently have **zero** tests:
+- `tkc_global_object_register` (`GOR`)
 - `semantic` (`Type`, `symbol`, `smbTable`, `analyzer`)
 - `tkc_ir_middleend` (`IRBuilder`, `verifyBlock`/`verifyFunction`/`verifyModule`)
 - `safetifier/state` (`MemoryState`, `MemoryStateMerger`)
-- `safetifier/sair` (`cfgBuild`, `dataflowAnalysis`, `DataFlowSolver`, `analyzeUAF`)
-- `tkc_diagnostics` (`diagnostic_code_gen`)
-- `SourceLoader` `use` stdlib resolution, cycle detection, and `MAX_INCLUDE_DEPTH` enforcement
+- `safetifier/cfg` (`cfgBuild`, `dataflowAnalysis`, `DataFlowSolver`)
+- `safetifier/sair/analyses/uaf` (`analyzeUAF`)
+- `tkc_diagnostics` (`diagnostic_code_gen`, `throw_diagnostic`)
+- `SourceLoader` `use` stdlib resolution, cycle detection, and `MAX_INCLUDE_DEPTH`
 - `file::readFile` extension rejection and read errors
 
 ## 5. Public API and Interfaces
@@ -95,7 +84,7 @@ Each test executable defines its own `main()` and returns standard process exit 
 
 ## 6. Examples and Usage Scenarios
 
-Once build and fixture defects are resolved, tests are run via:
+Once build and compile defects are resolved, tests are run via:
 
 ```sh
 ctest --test-dir build --output-on-failure
@@ -105,11 +94,11 @@ ctest --test-dir build --output-on-failure
 
 ## 7. Limitations
 
-- **Broken `main.tk` fixture** contradicts `test_source_loader.cxx` expectations.
-- **Case-sensitive include** `"Source/source_loader.hxx"` fails on Linux.
+- **Stale CMake test paths and link target** in `compiler/tkc_frontend/CMakeLists.txt`.
+- **1-arg `mainlexer(source)` call** in `test_lexer.cxx` and `source_loader.cxx`.
 - **`mut` keyword untested** in `test_lexer.cxx`.
-- **No unit tests** for semantic analyzer, IR, Safetifier, SAIR, or diagnostics.
+- **No unit tests** for GOR, semantic analyzer, IR, Safetifier, SAIR, or diagnostics.
 
 ---
 
-**Related:** [Development Index](index.md) · [Build System](build-system.md) · [Lexer](../frontend/lexer.md) · [SourceLoader](../frontend/source-loader.md) · [Verified Issues](verified-issues.md)
+**Related:** [Development Index](index.md) · [Build System](build-system.md) · [Lexer](../frontend/lexer.md) · [Parser](../frontend/parser.md) · [SourceLoader](../frontend/source-loader.md) · [Verified Issues](verified-issues.md)

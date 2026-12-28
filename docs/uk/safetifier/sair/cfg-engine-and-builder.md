@@ -1,4 +1,4 @@
-# SAIR — Рушій CFG і побудовник
+# SAIR — Рушій і побудовник CFG
 
 **Мова:** Українська | [English](../../../en/safetifier/sair/cfg-engine-and-builder.md)
 
@@ -6,16 +6,17 @@
 
 ## 1. Вступ
 
-**Розташування:** `compiler/tkc_static_analysis/safetifier/sair/cfg/engine/{cfg.hxx, edge.hxx}` та `cfg/analysis/{cfg.h, cfg.cpp}`  
-**Ціль CMake:** `tkc_sftr_sair`
+**Розташування:** `compiler/tkc_static_analysis/safetifier/cfg/engine/{cfg.hxx, edge.hxx}` та `compiler/tkc_static_analysis/safetifier/cfg/analysis/{cfg.h, cfg.cxx}`  
+**Ціль CMake:** `tkc_safetifier` (`compiler/tkc_static_analysis/safetifier/CMakeLists.txt`)  
+**Збірний заголовок:** `include/cfg.hxx` *(примітка: `include/sair.hxx` усе ще використовує застарілі шляхи `safetifier/sair/cfg/...`)*
 
-Підсистема CFG обгортає `IRFunction` у явний орієнтований граф базових блоків і типізованих ребер (`NORMAL`, `TRUE_BRANCH`, `FALSE_BRANCH`), прикріплюючи до кожного блоку опціональні слоти `in`/`out` типу `MemoryState`.
+Підсистема CFG огортає `IRFunction` у явний орієнтований граф базових блоків і типізованих ребер (`NORMAL`, `TRUE_BRANCH`, `FALSE_BRANCH`), приєднуючи до кожного блоку необов’язкові слоти `in`/`out` `MemoryState` для потокового аналізу даних.
 
-## 2. Призначення та відповідальність
+## 2. Призначення та відповідальності
 
-- Визначити структури CFG, типи ребер, стан аналізу блоків і FIFO-чергу `cfg::worklist` із дедуплікацією.
-- Побудувати вершини та ребра CFG безпосередньо з термінаторних інструкцій IR (`JMP`, `BR`, `RET`).
-- Перевіряти інваріанти цілісності графа через винятки.
+- Визначати типи графа CFG, види ребер, стан аналізу на рівні блоку та FIFO-структуру `cfg::worklist` із дедуплікацією.
+- Будувати вершини й ребра CFG безпосередньо з термінуючих інструкцій IR (`JMP`, `BR`, `RET`).
+- Забезпечувати передумови цілісності графа за допомогою винятків.
 
 ## 3. Архітектура
 
@@ -54,45 +55,45 @@ classDiagram
 
 ## 4. Внутрішня реалізація
 
-### 4.1 Основні типи (`namespace cfg`)
+### 4.1 Базові типи (`namespace cfg`)
 
 - `blockId = uint32_t`, `edgeId = uint32_t`.
 - `enum class edge_type { NORMAL, TRUE_BRANCH, FALSE_BRANCH }`.
 - `struct worklist`: `std::queue<blockId> queue` + `std::unordered_set<blockId> inQueue`.
-  - `push(id)`: додає блок лише якщо `inQueue.insert(id).second == true` (дедуплікація за $O(1)$ у середньому).
-  - `pop()`: кидає `std::runtime_error("Worklist is empty")`, якщо черга порожня; видаляє елемент із черги та `inQueue`.
+  - `push(id)`: додає в чергу, лише якщо `inQueue.insert(id).second` повертає `true` ($O(1)$ у середньому).
+  - `pop()`: викидає `std::runtime_error("Worklist is empty")`, якщо порожня; виймає перший елемент і видаляє його з `inQueue`.
   - `empty() const`: повертає `queue.empty()`.
-  - **Перевірений дефект компіляції:** `cfg/engine/cfg.hxx` двічі ідентично визначає `push` та `empty` (рядки 64–81: `push` на рядках 64 і 73; `empty` на рядках 69 і 79), що спричиняє помилку повторного визначення.
+  - **Перевірений дефект компіляції:** `cfg/engine/cfg.hxx` визначає `push` та `empty` **двічі** ідентично (рядки 64–81), що спричиняє помилку повторного визначення.
 
-### 4.2 `cfgBuild::build(const IRFunction* function)` (`cfg/analysis/cfg.cpp`)
+### 4.2 `cfgBuild::build(const IRFunction* function)` (`cfg/analysis/cfg.cxx`)
 
 1. Відхиляє `function == nullptr` (`std::invalid_argument`).
 2. Відхиляє `function->blocks.empty()` (`std::logic_error`).
 3. Відхиляє `function->blocks.size() > UINT32_MAX` (`std::overflow_error`).
 4. Встановлює `graph.function = function`, `graph.entry = 0`.
-5. Створює `function->blocks.size()` блоків із послідовними ID `0..n-1`.
+5. Створює `function->blocks.size()` записів `cfg::basic_block` із послідовними ID `0..n-1`.
 6. Викликає `buildEdges(graph)` і повертає `graph`.
 
-### 4.3 `cfgBuild::buildEdges(graph)` і `addEdge(graph, from, to, type)`
+### 4.3 `cfgBuild::buildEdges(graph)` та `addEdge(graph, from, to, type)`
 
-1. Очищає `graph.edges`, `predecessors` та `successors` усіх блоків.
+1. Очищує `graph.edges` та `predecessors`/`successors` кожного блоку.
 2. Для кожного IR-блоку `i`:
-   - Перевіряє `graph.blocks[i].id == i` і непорожність `instructions`.
+   - Перевіряє `graph.blocks[i].id == i` і `!irBlock.instructions.empty()`.
    - Аналізує `terminator = irBlock.instructions.back()`:
      - `IRcode::JMP`: вимагає `targets.size() == 1`; додає ребро `NORMAL` до `targets[0]`.
-     - `IRcode::BR`: вимагає `targets.size() == 2`; додає `TRUE_BRANCH` до `targets[0]` і `FALSE_BRANCH` до `targets[1]`.
-     - `IRcode::RET`: не створює вихідних ребер.
-     - Інше: кидає `std::logic_error("CFG: BasicBlock has no valid terminator")`.
-3. `addEdge`: перевіряє межі, дедуплікує лінійним скануванням `(from, to, type)`, перевіряє переповнення `edgeId`, додає ребро та його ID до списків обох блоків.
+     - `IRcode::BR`: вимагає `targets.size() == 2`; додає ребро `TRUE_BRANCH` до `targets[0]` та `FALSE_BRANCH` до `targets[1]`.
+     - `IRcode::RET`: не додає вихідних ребер.
+     - Інше: викидає `std::logic_error("CFG: BasicBlock has no valid terminator")`.
+3. `addEdge`: перевіряє межі (`from`, `to < blocks.size()`), дедуплікує лінійним скануванням `(from, to, type)`, перевіряє переповнення `edgeId`, додає ребро та записує `edgeId` у `successors` і `predecessors`.
 
-**Складність:** побудова ребер у найгіршому випадку $O(B + E^2)$ через лінійну перевірку дублікатів у `addEdge` (зазвичай $E \le 2B$).
+**Складність:** Побудова ребер у найгіршому випадку — $O(B + E^2)$ через лінійну перевірку дублікатів в `addEdge` (типово $E \le 2B$).
 
 ## 5. Публічний API та інтерфейси
 
-| Символ | Заголовок | Призначення |
+| Символ | Заголовок | Роль |
 |---|---|---|
-| `cfg::blockId`, `cfg::edgeId`, `cfg::edge_type`, `cfg::edge` | `edge.hxx` | Псевдоніми ID та структура ребра |
-| `cfg::block_memory_state`, `cfg::analysis_state`, `cfg::basic_block`, `cfg::control_flow_graph`, `cfg::worklist` | `cfg.hxx` | Структури графа та розв’язувача |
+| `cfg::blockId`, `cfg::edgeId`, `cfg::edge_type`, `cfg::edge` | `edge.hxx` | Псевдоніми ID і запис ребра |
+| `cfg::block_memory_state`, `cfg::analysis_state`, `cfg::basic_block`, `cfg::control_flow_graph`, `cfg::worklist` | `cfg.hxx` | Структури даних графа та розв’язувача |
 | `cfgBuild::addEdge`, `cfgBuild::buildEdges`, `cfgBuild::build` | `cfg.h` | Побудова CFG |
 
 ## 6. Приклади та сценарії використання
@@ -100,17 +101,16 @@ classDiagram
 ```cpp
 cfgBuild builder;
 cfg::control_flow_graph graph = builder.build(irFunction);
-// irFunction має жити довше за graph і не переміщуватися/реалоковуватися
+// irFunction повинна пережити graph і не переміщуватися / реаллокуватися
 ```
 
 ## 7. Обмеження
 
 - **Дубльовані `inline`-визначення** `cfg::worklist::push` та `cfg::worklist::empty` у `cfg/engine/cfg.hxx`.
-- **Застарілий `#include` у `cfg.cpp`:** `"safetifier/cfg/analysis/cfg.h"` замість `"safetifier/sair/cfg/analysis/cfg.h"`.
-- **Відсутні явні `#include <vector>` і `<limits>`** у `cfg.hxx` і `cfg.cpp`.
-- **Циклічний `#include` між `cfg.hxx` і `edge.hxx`.**
-- **Неволодіючий `IRFunction*`:** викликач зобов’язаний забезпечувати стабільність `IRFunction`.
-- **Недосяжні блоки залишаються у `graph.blocks`** (але `DataFlowSolver` ініціалізує лише досяжні з `entry`).
+- **Застарілий збірний заголовок:** `include/sair.hxx` досі посилається на `safetifier/sair/cfg/...` замість `safetifier/cfg/...` (використовуйте `include/cfg.hxx`).
+- **Відсутні `#include <vector>` і `<limits>`:** `cfg.hxx` використовує `std::vector`, а `cfg.cxx` — `std::numeric_limits` без явних підключень.
+- **Неволодіючий `IRFunction*`:** Викликач має зберігати `IRFunction` та її `blocks` стабільними.
+- **Немає відсікання недосяжних блоків:** Недосяжні блоки IR залишаються в `graph.blocks` (хоча `DataFlowSolver` ініціалізує лише досяжні з `entry`).
 
 ---
 

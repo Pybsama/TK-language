@@ -7,15 +7,15 @@
 ## 1. Introduction
 
 **Location:** `compiler/tkc_frontend/ast/{ast,exprs,stmts}.hxx`  
-**Build model:** Header-only (exposed through `tkc_includes`)
+**Build model:** Header-only
 
-The AST defines the syntactic tree produced by `parser` and consumed by `semantic::analyzer`. It is completely independent of `semantic::Type` and `IRModule`.
+The AST defines the syntactic tree produced by `parser` and consumed by `semantic::analyzer`. It is completely independent of `semantic::Type` and `IRModule`, and connects declarations (`varDeclStmt`, `parameters`, `fnstmt`) to the Global Object Register via `gor::ObjectID`.
 
 ## 2. Purpose and Responsibilities
 
 - Represent TK Language expressions, statements, declarations, and syntactic types (`typeinfo`).
 - Guarantee deterministic tree ownership using `std::unique_ptr`.
-- Preserve source tokens (`token`) inside nodes where identifiers, operators, or literal values are needed.
+- Preserve source tokens (`token`) and GOR object identifiers (`gor::ObjectID`) on declarations.
 
 ## 3. Architecture
 
@@ -44,12 +44,12 @@ classDiagram
     class stmt { <<abstract>> +~stmt() }
     class Blockstmt { +vector~stmtptr~ statements }
     class Ifstmt { +ExprPtr condition +stmtptr thenBranch +stmtptr elseBranch }
-    class varDeclStmt { +token name +typeinfo type +ExprPtr initializer +bool isconst +bool isHeapAllocated }
+    class varDeclStmt { +gor::ObjectID id +token name +typeinfo type +ExprPtr initializer +bool isconst +bool isHeapAllocated }
     class whileStmt { +ExprPtr condition +stmtptr body }
     class expressionstmt { +ExprPtr expression }
     class forStmt { +stmtptr initializer +ExprPtr condition +ExprPtr increment +stmtptr body }
     class returnstmt { +ExprPtr value }
-    class fnstmt { +token name +typeinfo returnType +vector~parameters~ parameters +vector~stmtptr~ body }
+    class fnstmt { +gor::ObjectID id +token name +typeinfo returnType +vector~parameters~ parameters +vector~stmtptr~ body }
     stmt <|-- Blockstmt
     stmt <|-- Ifstmt
     stmt <|-- varDeclStmt
@@ -102,13 +102,13 @@ struct typeinfo {
 |---|---|---|
 | `Blockstmt` | `std::vector<stmtptr> statements;` | `{ ... }` |
 | `Ifstmt` | `ExprPtr condition; stmtptr thenBranch; stmtptr elseBranch;` | `elseBranch` may be `nullptr` |
-| `varDeclStmt` | `token name; typeinfo type; ExprPtr initializer; bool isconst = false; bool isHeapAllocated = false;` | `isHeapAllocated` set by `heapAllocationDeclaration()` |
+| `varDeclStmt` | `gor::ObjectID id; token name; typeinfo type; ExprPtr initializer; bool isconst = false; bool isHeapAllocated = false;` | `isHeapAllocated` set by `heapAllocationDeclaration()`; `id` assigned via GOR |
 | `whileStmt` | `ExprPtr condition; stmtptr body;` | `while (cond) body` |
 | `expressionstmt` | `ExprPtr expression;` | `expr;` |
 | `forStmt` | `stmtptr initializer; ExprPtr condition; ExprPtr increment; stmtptr body;` | Any of `initializer`, `condition`, `increment` may be `nullptr` |
 | `returnstmt` | `ExprPtr value;` | `value` is `nullptr` for `return;` |
-| `parameters` | `typeinfo type; token name;` | Not a `stmt` subclass; value element inside `fnstmt::parameters` |
-| `fnstmt` | `token name; typeinfo returnType; std::vector<parameters> parameters; std::vector<stmtptr> body;` | Function declaration |
+| `parameters` | `gor::ObjectID id; typeinfo type; token name;` | Value element inside `fnstmt::parameters`; `id` assigned via GOR |
+| `fnstmt` | `gor::ObjectID id; token name; typeinfo returnType; std::vector<parameters> parameters; std::vector<stmtptr> body;` | Function declaration; `id` assigned via GOR |
 | `program` | `std::vector<stmtptr> statements;` | Root container returned by `parser::mainparse()` |
 
 ## 5. Public API and Interfaces
@@ -118,11 +118,11 @@ Include `ast/ast.hxx` to pull in both `exprs.hxx` and `stmts.hxx`.
 ## 6. Examples and Usage Scenarios
 
 For `int x = 1 + 2;`, `parser::mainparse()` yields:
-- `program.statements[0]` → `varDeclStmt { name="x", type={INTEGERTYPE, 0, false}, initializer=BinaryExpr(LiteralExpr(1), PLUS, LiteralExpr(2)), isconst=false, isHeapAllocated=false }`.
+- `program.statements[0]` → `varDeclStmt { id=<GOR id>, name="x", type={INTEGERTYPE, 0, false}, initializer=BinaryExpr(LiteralExpr(1), PLUS, LiteralExpr(2)), isconst=false, isHeapAllocated=false }`.
 
 ## 7. Limitations
 
-- **No source locations on AST nodes:** Diagnostics cannot point to exact line/column numbers from the AST.
+- **No direct source locations on expression/statement nodes** other than tokens and GOR IDs on declarations.
 - **No visitor interface:** Consumers rely on chains of `dynamic_cast`.
 - **Missing explicit `#include <vector>`** in `exprs.hxx` and `stmts.hxx` (transitively supplied by `lexer/lexer.hxx`).
 - **Stale file comment:** `exprs.hxx` line 2 says `compiler/parser/ast.hxx`.
@@ -131,4 +131,4 @@ For `int x = 1 + 2;`, `parser::mainparse()` yields:
 
 ---
 
-**Related:** [Frontend Index](index.md) · [Parser](parser.md) · [Semantic Analyzer](../semantic/analyzer.md)
+**Related:** [Frontend Index](index.md) · [Parser](parser.md) · [Global Object Register](../global-object-register/index.md) · [Semantic Analyzer](../semantic/analyzer.md)

@@ -6,8 +6,9 @@
 
 ## 1. Introduction
 
-**Location:** `compiler/tkc_static_analysis/safetifier/sair/cfg/engine/{cfg.hxx, edge.hxx}` and `cfg/analysis/{cfg.h, cfg.cpp}`  
-**CMake target:** `tkc_sftr_sair`
+**Location:** `compiler/tkc_static_analysis/safetifier/cfg/engine/{cfg.hxx, edge.hxx}` and `compiler/tkc_static_analysis/safetifier/cfg/analysis/{cfg.h, cfg.cxx}`  
+**CMake target:** `tkc_safetifier` (`compiler/tkc_static_analysis/safetifier/CMakeLists.txt`)  
+**Umbrella header:** `include/cfg.hxx` *(note: `include/sair.hxx` still uses stale `safetifier/sair/cfg/...` paths)*
 
 The CFG subsystem wraps an `IRFunction` in an explicit directed graph of basic blocks and typed edges (`NORMAL`, `TRUE_BRANCH`, `FALSE_BRANCH`), attaching per-block optional `in`/`out` `MemoryState` slots for dataflow analysis.
 
@@ -62,9 +63,9 @@ classDiagram
   - `push(id)`: enqueues only if `inQueue.insert(id).second` is `true` ($O(1)$ average deduplication).
   - `pop()`: throws `std::runtime_error("Worklist is empty")` if empty; pops front and erases from `inQueue`.
   - `empty() const`: returns `queue.empty()`.
-  - **Verified compile defect:** `cfg/engine/cfg.hxx` defines `push` and `empty` **twice** identically (lines 64–81: `push` at lines 64 and 73; `empty` at lines 69 and 79), causing a redefinition compiler error.
+  - **Verified compile defect:** `cfg/engine/cfg.hxx` defines `push` and `empty` **twice** identically (lines 64–81), causing a redefinition compiler error.
 
-### 4.2 `cfgBuild::build(const IRFunction* function)` (`cfg/analysis/cfg.cpp`)
+### 4.2 `cfgBuild::build(const IRFunction* function)` (`cfg/analysis/cfg.cxx`)
 
 1. Rejects `function == nullptr` (`std::invalid_argument`).
 2. Rejects `function->blocks.empty()` (`std::logic_error`).
@@ -106,9 +107,8 @@ cfg::control_flow_graph graph = builder.build(irFunction);
 ## 7. Limitations
 
 - **Duplicate `inline` definitions** of `cfg::worklist::push` and `cfg::worklist::empty` in `cfg/engine/cfg.hxx`.
-- **Stale `#include` in `cfg.cpp`:** includes `"safetifier/cfg/analysis/cfg.h"` instead of `"safetifier/sair/cfg/analysis/cfg.h"`.
-- **Missing `#include <vector>` and `<limits>`:** `cfg.hxx` uses `std::vector` and `cfg.cpp` uses `std::numeric_limits` without explicit includes.
-- **Circular `#include` between `cfg.hxx` and `edge.hxx`.**
+- **Stale umbrella header:** `include/sair.hxx` still references `safetifier/sair/cfg/...` instead of `safetifier/cfg/...` (use `include/cfg.hxx` instead).
+- **Missing `#include <vector>` and `<limits>`:** `cfg.hxx` uses `std::vector` and `cfg.cxx` uses `std::numeric_limits` without explicit includes.
 - **Non-owning `IRFunction*`:** Caller must keep `IRFunction` and its `blocks` stable.
 - **No self-loop/unreachable-block pruning:** Unreachable IR blocks remain in `graph.blocks` (though `DataFlowSolver` seeds only reachable blocks from `entry`).
 
