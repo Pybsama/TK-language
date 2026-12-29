@@ -7,7 +7,7 @@ description = "A low-level programming language and compiler developed by TKI."
 license = "Apache-2.0"
 authors = ["r4351546-source", "maksm_y"]
 repository = "https://github.com/r4351546-source/TK-language"
-homepage = "https://tkifoundation.vercel.app/projects/tk-language"
+homepage = ["https://tkifoundation.vercel.app/projects/tk-language", "https://demerden.cc/?page=tk-language"]
 
 [language]
 name = "TK"
@@ -22,7 +22,6 @@ system = "cmake"
 minimum_cmake_version = "3.20"
 entry = "CMakeLists.txt"
 source_directory = "compiler"
-test_directory = "tests"
 documentation_directory = "docs"
 
 [compiler]
@@ -54,7 +53,7 @@ explicit_memory_management = true
 type_inference = "planned"
 
 [development]
-branch = "stabletk"
+branch = "maintk"
 tests = true
 ci = true
 
